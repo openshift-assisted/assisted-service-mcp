@@ -1,7 +1,7 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "schedule": [
-    "on Saturday"
+    "* 0-3 1 * *"
   ],
   "lockFileMaintenance": {
     "enabled": true,
