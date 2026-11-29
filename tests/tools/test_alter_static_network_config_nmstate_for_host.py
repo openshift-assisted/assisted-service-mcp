@@ -10,7 +10,7 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import network_tools
-from tests.tools.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
+from tests.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
 
 NETWORK_TOOLS_CLIENT = "assisted_service_mcp.src.tools.network_tools.InventoryClient"
 CLUSTER_ID = "cid"

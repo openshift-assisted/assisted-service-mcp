@@ -11,7 +11,7 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import event_tools
-from tests.tools.tool_test_helpers import (
+from tests.tool_test_helpers import (
     TEST_TOKEN,
     events_client,
     invoke_with_client,

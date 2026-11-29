@@ -15,7 +15,7 @@ from assisted_service_mcp.src.utils.static_network.template import (
     EthernetInterfaceParams,
     NMStateTemplateParams,
 )
-from tests.tools.tool_test_helpers import test_token
+from tests.tool_test_helpers import test_token
 
 
 def _params() -> NMStateTemplateParams:

@@ -11,7 +11,7 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import operator_tools
-from tests.tools.tool_test_helpers import TEST_TOKEN, invoke_with_client, test_token
+from tests.tool_test_helpers import TEST_TOKEN, invoke_with_client, test_token
 
 OPERATOR_TOOLS_CLIENT = "assisted_service_mcp.src.tools.operator_tools.InventoryClient"
 

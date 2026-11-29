@@ -8,7 +8,7 @@ tool reports that result.
 import pytest
 
 from assisted_service_mcp.src.tools import network_tools
-from tests.tools.tool_test_helpers import test_token
+from tests.tool_test_helpers import test_token
 
 
 @pytest.mark.asyncio

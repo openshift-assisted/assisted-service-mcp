@@ -11,7 +11,7 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import host_tools
-from tests.tools.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
+from tests.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
 
 HOST_TOOLS_CLIENT = "assisted_service_mcp.src.tools.host_tools.InventoryClient"
 HOST_ID = "hid"

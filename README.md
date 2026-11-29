@@ -308,21 +308,13 @@ uv run --group test pytest
 uv run --group test pytest tests/tools/test_create_cluster.py
 ```
 
-| Path | What it tests |
-|---|---|
-| `tests/tools/test_<tool>.py` | One MCP tool. Each file calls the tool function directly and checks a success path plus a failure or empty result. |
-| `tests/tools/test_shared_helpers.py` | Infra-env lookup and wrapping of untrusted cluster text. |
-| `tests/test_api.py` | HTTP app routes for SSE and streamable HTTP, plus the metrics endpoint. |
-| `tests/test_mcp.py` | The tools registered when troubleshooting is off. |
-| `tests/test_settings.py` | Settings defaults, environment overrides, and rejected values. |
-| `tests/test_logger.py` | Console and file logging, and redaction of secrets. |
-| `tests/service_client/` | The Assisted Installer API client. |
-| `tests/metrics/` | Prometheus counters and request timing for tool calls. |
-| `tests/utils/test_auth.py` | Offline-token and access-token handling. |
-| `tests/utils/static_network/` | NMState parsing, templates, and static host configuration. |
-| `tests/utils/log_analyzer/` | Log-archive analysis. Most individual log signatures are not covered here. |
+The folders follow the source tree. Each test module's docstring says what that file covers.
 
-`analyze_cluster_logs` is optional. Its tests live in `tests/tools/test_analyze_cluster_logs.py` and check that the tool is registered only when `ENABLE_TROUBLESHOOTING_TOOLS` is enabled.
+* `tests/tools/` has one file per MCP tool. A tool test calls the function directly and checks a success path plus a failure or empty result. `analyze_cluster_logs` is optional and is registered only when `ENABLE_TROUBLESHOOTING_TOOLS` is enabled.
+* `tests/test_api.py`, `tests/test_mcp.py`, `tests/test_settings.py`, and `tests/test_logger.py` cover the HTTP app, tool registration, settings, and logging.
+* `tests/service_client/` covers the Assisted Installer API client.
+* `tests/metrics/` covers Prometheus counters and request timing.
+* `tests/utils/` covers authentication, NMState helpers, and log analysis.
 
 Performance tests under `integration_test/performance/` are separate. They need a running server and the mock Assisted Installer API. See `integration_test/performance/README.md`.
 

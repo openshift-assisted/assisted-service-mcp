@@ -11,7 +11,7 @@ import pytest
 from assisted_service_mcp.src.mcp import AssistedServiceMCPServer
 from assisted_service_mcp.src.settings import settings
 from assisted_service_mcp.src.tools import cluster_tools
-from tests.tools.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
+from tests.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
 
 CLUSTER_TOOLS_CLIENT = "assisted_service_mcp.src.tools.cluster_tools.InventoryClient"
 CLUSTER_ID = "cid"

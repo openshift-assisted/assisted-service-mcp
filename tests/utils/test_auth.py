@@ -92,16 +92,17 @@ def test_extract_bearer_token_rejects_missing_and_malformed(
 
 @pytest.mark.parametrize(
     "authorization",
-    [None, "Basic abc", "Bearer", "Bearer abc extra"],
+    ["Basic abc", "Bearer", "Bearer abc extra"],
 )
 @patch("requests.post")
-def test_get_access_token_falls_back_for_missing_and_malformed_authorization(
+def test_get_access_token_falls_back_for_malformed_authorization(
     mock_post: Mock,
-    authorization: str | None,
+    authorization: str,
 ) -> None:
+    """A present but unusable Authorization header still exchanges the offline token."""
     from assisted_service_mcp.src.utils import auth as auth_mod
 
-    headers = {} if authorization is None else {"authorization": authorization}
+    headers = {"authorization": authorization}
     mock_resp = Mock()
     mock_resp.json.return_value = {"access_token": "offline-flow-token"}
     mock_post.return_value = mock_resp
@@ -167,6 +168,23 @@ def test_get_access_token_sso_request_exception() -> None:
             RuntimeError, match="Failed to obtain access token from SSO"
         ):
             mod.get_access_token(offline_token_func=lambda: "offline")
+
+
+def test_get_access_token_missing_sso_url_raises() -> None:
+    mod = importlib.import_module("assisted_service_mcp.src.utils.auth")
+
+    with (
+        patch(
+            "assisted_service_mcp.src.utils.auth.get_http_headers",
+            return_value={},
+        ),
+        patch("assisted_service_mcp.src.utils.auth.requests.post") as mock_post,
+        patch("assisted_service_mcp.src.settings.settings.SSO_URL", ""),
+        pytest.raises(RuntimeError, match="SSO_URL is not configured"),
+    ):
+        mod.get_access_token(offline_token_func=lambda: "offline")
+
+    mock_post.assert_not_called()
 
 
 @pytest.mark.parametrize(
