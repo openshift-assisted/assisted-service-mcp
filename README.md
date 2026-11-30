@@ -294,6 +294,30 @@ The annotations are advisory and do not enforce access control.
   </dd>
 </dl>
 
+## Tests
+
+The tests under `tests/` are unit tests. They mock the Assisted Installer API and do not start the MCP server or call a live service. Pull requests run the same command in `.github/workflows/unit_tests.yaml`.
+
+```bash
+uv run --group test pytest
+```
+
+`pyproject.toml` sets the coverage target to `assisted_service_mcp` and prints missing lines. To run one file:
+
+```bash
+uv run --group test pytest tests/tools/test_create_cluster.py
+```
+
+The folders follow the source tree. Each test module's docstring says what that file covers.
+
+* `tests/tools/` has one file per MCP tool. A tool test calls the function directly and checks a success path plus a failure or empty result. `analyze_cluster_logs` is optional and is registered only when `ENABLE_TROUBLESHOOTING_TOOLS` is enabled.
+* `tests/test_api.py`, `tests/test_mcp.py`, `tests/test_settings.py`, and `tests/test_logger.py` cover the HTTP app, tool registration, settings, and logging.
+* `tests/service_client/` covers the Assisted Installer API client.
+* `tests/metrics/` covers Prometheus counters and request timing.
+* `tests/utils/` covers authentication, NMState helpers, and log analysis.
+
+Performance tests under `integration_test/performance/` are separate. They need a running server and the mock Assisted Installer API. See `integration_test/performance/README.md`.
+
 ## Prometheus Metrics
 
 The server exposes Prometheus metrics for tool usage and performance at `/metrics`. When running locally with the default `MCP_PORT=8000`, access them at `http://localhost:8000/metrics`. For other deployments, use the server's reachable address and configured port.
