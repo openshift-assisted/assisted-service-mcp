@@ -168,7 +168,9 @@ async def list_static_network_config(
         - Cluster with infrastructure environment
 
     Returns:
-        str: JSON array of static network configs, or error message.
+        str: JSON-encoded array of static network configs, or an error message.
+            The Assisted Installer API stores this field as a JSON string; that
+            value is returned as-is. A missing value returns ``[]``.
     """
     client = InventoryClient(get_access_token_func())
     infra_envs = await client.list_infra_envs(cluster_id)
@@ -180,4 +182,8 @@ async def list_static_network_config(
         )
         return "ERROR: this cluster doesn't have exactly 1 infra env, cannot manage static network config"
 
-    return json.dumps(infra_envs[0].get("static_network_config", []))
+    config = infra_envs[0].get("static_network_config") or []
+    # The API types this field as a JSON string. Do not json.dumps a string again.
+    if isinstance(config, str):
+        return config
+    return json.dumps(config)

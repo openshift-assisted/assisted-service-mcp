@@ -19,6 +19,11 @@ INFRA_ENV_ERROR = (
     "ERROR: this cluster doesn't have exactly 1 infra env, "
     "cannot manage static network config"
 )
+# Assisted Installer types InfraEnv.static_network_config as a JSON string.
+STATIC_NETWORK_CONFIG_JSON = (
+    '[{"mac_interface_map": [{"logical_nic_name": "eth0", '
+    '"mac_address": "00:11:22:33:44:55"}], "network_yaml": "interfaces: []\\n"}]'
+)
 
 
 def _client(infra_envs: list[dict[str, object]]) -> Mock:
@@ -36,12 +41,18 @@ async def _invoke(client: Mock) -> tuple[str, Mock]:
 
 
 @pytest.mark.asyncio
-async def test_list_static_network_config_returns_configs() -> None:
-    client = _client([{"static_network_config": ["cfg1", "cfg2"]}])
+async def test_list_static_network_config_returns_encoded_string() -> None:
+    client = _client([{"static_network_config": STATIC_NETWORK_CONFIG_JSON}])
 
     result, inventory_client = await _invoke(client)
 
-    assert json.loads(result) == ["cfg1", "cfg2"]
+    # Tool returns the API string as-is (not double-encoded).
+    assert result == STATIC_NETWORK_CONFIG_JSON
+    assert isinstance(result, str)
+    parsed = json.loads(result)
+    assert isinstance(parsed, list)
+    assert len(parsed) == 1
+    assert parsed[0]["mac_interface_map"][0]["logical_nic_name"] == "eth0"
     inventory_client.assert_called_once_with(TEST_TOKEN)
     client.list_infra_envs.assert_awaited_once_with(CLUSTER_ID)
 
@@ -52,6 +63,7 @@ async def test_list_static_network_config_missing_config_returns_empty_list() ->
 
     result, _inventory_client = await _invoke(client)
 
+    assert result == "[]"
     assert json.loads(result) == []
 
 
