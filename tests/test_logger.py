@@ -165,6 +165,23 @@ def test_redact_json_ssh_public_key() -> None:
     assert "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" not in redacted
 
 
+def test_redact_json_ssh_authorized_key() -> None:
+    original = (
+        '{"ssh_authorized_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC...", '
+        '"other": "data"}'
+    )
+    redacted = filter_text(original)
+    assert '"ssh_authorized_key": "*** REDACTED ***"' in redacted
+    assert "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" not in redacted
+
+
+def test_redact_object_style_ssh_authorized_key() -> None:
+    original = "ssh_authorized_key='ssh-rsa AAAA'"
+    redacted = filter_text(original)
+    assert "ssh_authorized_key='*** SSH_KEY ***'" in redacted
+    assert "AAAA" not in redacted
+
+
 def test_redact_json_pull_secret_with_spaces() -> None:
     original = '{ "pull_secret"  :  "value-here" }'
     redacted = filter_text(original)
@@ -240,14 +257,23 @@ def test_redact_full_presigned_url() -> None:
         "X-Amz-Security-Token=FQoDYXdzEPT%2F%2FwEaDEMkL5C%2BnZmvgFiuziK3A9OQ"
     )
     redacted = filter_text(original)
-    # All three credential components should be redacted
-    assert "X-Amz-Credential=*** REDACTED ***" in redacted
-    assert "X-Amz-Signature=*** REDACTED ***" in redacted
-    assert "X-Amz-Security-Token=*** REDACTED ***" in redacted
-    # Verify actual values are gone
+    assert "*** PRESIGNED_URL ***" in redacted
+    assert "https://s3.amazonaws.com/bucket/file?" not in redacted
     assert "AKIAIOSFODNN7EXAMPLE" not in redacted
     assert (
         "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"
         not in redacted
     )
     assert "FQoDYXdzEPT" not in redacted
+
+
+def test_redact_presigned_url_query_fragments_without_full_url() -> None:
+    """Field-level AWS query redaction still applies outside a full URL."""
+    original = (
+        "params X-Amz-Credential=AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request "
+        "X-Amz-Signature=34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"
+    )
+    redacted = filter_text(original)
+    assert "X-Amz-Credential=*** REDACTED ***" in redacted
+    assert "X-Amz-Signature=*** REDACTED ***" in redacted
+    assert "AKIAIOSFODNN7EXAMPLE" not in redacted

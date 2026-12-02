@@ -61,8 +61,8 @@ async def add_operator_bundle_to_cluster(
         - Bundle name from list_operator_bundles
 
     Returns:
-        str: A formatted string containing the updated cluster configuration
-            showing the newly added operator bundle.
+        str: Allowlisted cluster summary, including operator_bundles.
+            SSH keys and download URLs are omitted.
     """
     log.info("Adding operator bundle '%s' to cluster %s", bundle_name, cluster_id)
     client = InventoryClient(get_access_token_func())

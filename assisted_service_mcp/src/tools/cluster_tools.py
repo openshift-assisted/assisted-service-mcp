@@ -98,11 +98,10 @@ async def cluster_info(
         - Valid cluster UUID (from list_clusters or create_cluster)
 
     Returns:
-        str: A formatted string containing detailed cluster information including:
-            - Cluster name, ID, and OpenShift version
-            - Installation status and progress
-            - Network configuration (VIPs, subnets)
-            - Host information and roles
+        str: Allowlisted cluster detail. Includes name, ID, version, status,
+            network settings, validations, and per-host id/role/status/inventory.
+            SSH keys, usernames, download URLs, and fencing credentials are omitted.
+            ssh_public_key_set reports whether an SSH key is configured.
     """
     log.info("Retrieving cluster information for cluster_id: %s", cluster_id)
     client = InventoryClient(get_access_token_func())
@@ -315,7 +314,8 @@ async def set_cluster_vips(
         - Two unused IP addresses within the cluster subnet
 
     Returns:
-        str: Formatted string with updated cluster configuration including VIP addresses.
+        str: Allowlisted cluster summary including the API and ingress VIPs.
+            SSH keys and download URLs are omitted.
     """
     log.info(
         "Setting VIPs for cluster %s: API VIP=%s, Ingress VIP=%s",
@@ -356,7 +356,8 @@ async def set_cluster_platform(
         - Compatible platform choice for cluster type (single-node requires 'none')
 
     Returns:
-        str: Formatted string with updated cluster configuration and new platform setting.
+        str: Allowlisted cluster summary including the platform.
+            SSH keys and download URLs are omitted.
     """
     log.info("Setting platform '%s' for cluster %s", platform, cluster_id)
     client = InventoryClient(get_access_token_func())
@@ -386,7 +387,8 @@ async def install_cluster(
         - For SNO: 1 node with sufficient resources
 
     Returns:
-        str: Formatted string with cluster status and installation progress information.
+        str: Allowlisted cluster summary with status and installation progress.
+            SSH keys and download URLs are omitted.
     """
     log.info("Initiating installation for cluster_id: %s", cluster_id)
     client = InventoryClient(get_access_token_func())
@@ -420,7 +422,9 @@ async def set_cluster_ssh_key(
         - Valid SSH public key in OpenSSH format (starts with ssh-rsa, ssh-ed25519, etc.)
 
     Returns:
-        str: Formatted string with updated cluster configuration, or error message if boot image update fails.
+        str: Allowlisted cluster summary. The key value is not returned;
+            ssh_public_key_set is true when a key is configured. On a partial
+            InfraEnv failure, the same summary is included in the error text.
     """
     log.info("Setting SSH public key for cluster %s", cluster_id)
 

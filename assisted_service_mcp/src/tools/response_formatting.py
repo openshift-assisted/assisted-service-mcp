@@ -11,6 +11,8 @@ import pprint
 from collections.abc import Iterable, Mapping
 from typing import Any
 
+from assisted_service_mcp.src.logger import redact_sensitive_data
+
 # Cluster fields useful across mutate/read tools. Intentionally omits:
 # ssh_public_key, user_name, email_domain, http(s)_proxy, image_info (may embed
 # download URLs / SSH), ignition_endpoint, install_config_overrides, org_id.
@@ -68,6 +70,10 @@ _HOST_SUMMARY_FIELDS: tuple[str, ...] = (
     "validations_info",
 )
 
+# Hardware inventory is required for cluster_info (NICs, disks, addresses).
+# Fencing credentials and usernames stay omitted.
+_HOST_DETAIL_FIELDS: tuple[str, ...] = _HOST_SUMMARY_FIELDS + ("inventory",)
+
 # InfraEnv fields for static-network updates. Omits download_url,
 # ssh_authorized_key, user_name, email_domain, proxy, trust bundle.
 _INFRA_ENV_SUMMARY_FIELDS: tuple[str, ...] = (
@@ -83,28 +89,18 @@ _INFRA_ENV_SUMMARY_FIELDS: tuple[str, ...] = (
 
 
 def _model_to_dict(obj: Any) -> dict[str, Any]:
-    """Convert an API model (or mapping/mock) to a plain dict."""
+    """Convert an API model to a plain dict."""
     if obj is None:
         return {}
     if isinstance(obj, Mapping):
         return dict(obj)
     to_dict = getattr(obj, "to_dict", None)
-    if callable(to_dict):
-        data = to_dict()
-        if isinstance(data, dict):
-            return data
-    # Fallback for simple attribute bags / mocks used in tests.
-    result: dict[str, Any] = {}
-    for key in (
-        set(_CLUSTER_SUMMARY_FIELDS)
-        | set(_CLUSTER_DETAIL_EXTRA_FIELDS)
-        | set(_HOST_SUMMARY_FIELDS)
-        | set(_INFRA_ENV_SUMMARY_FIELDS)
-        | {"ssh_public_key", "ssh_authorized_key", "hosts"}
-    ):
-        if hasattr(obj, key):
-            result[key] = getattr(obj, key)
-    return result
+    if not callable(to_dict):
+        raise TypeError(f"Cannot format {type(obj).__name__}: missing to_dict()")
+    data = to_dict()
+    if not isinstance(data, dict):
+        raise TypeError(f"to_dict() on {type(obj).__name__} did not return a dict")
+    return data
 
 
 def _pick_fields(data: Mapping[str, Any], fields: Iterable[str]) -> dict[str, Any]:
@@ -113,7 +109,8 @@ def _pick_fields(data: Mapping[str, Any], fields: Iterable[str]) -> dict[str, An
 
 
 def _format_payload(payload: Mapping[str, Any]) -> str:
-    return pprint.pformat(dict(payload), sort_dicts=False)
+    """Render an allowlisted payload and strip any secret that slipped into a field."""
+    return redact_sensitive_data(pprint.pformat(dict(payload), sort_dicts=False))
 
 
 def _with_ssh_public_key_set(
@@ -133,8 +130,8 @@ def format_host_summary(host: Any) -> str:
 
 def format_infra_env_summary(infra_env: Any) -> str:
     """Format an InfraEnv without download URLs or SSH keys."""
-    data = _pick_fields(_model_to_dict(infra_env), _INFRA_ENV_SUMMARY_FIELDS)
     model = _model_to_dict(infra_env)
+    data = _pick_fields(model, _INFRA_ENV_SUMMARY_FIELDS)
     data["ssh_authorized_key_set"] = bool(model.get("ssh_authorized_key"))
     return _format_payload(data)
 
@@ -158,12 +155,10 @@ def format_cluster_detail(cluster: Any) -> str:
     fields = _CLUSTER_SUMMARY_FIELDS + _CLUSTER_DETAIL_EXTRA_FIELDS
     data = _with_ssh_public_key_set(_pick_fields(model, fields), model)
 
-    hosts = model.get("hosts")
-    if hosts:
-        slim_hosts = []
-        for host in hosts:
-            host_dict = _model_to_dict(host)
-            slim_hosts.append(_pick_fields(host_dict, _HOST_SUMMARY_FIELDS))
-        data["hosts"] = slim_hosts
+    if "hosts" in model and model["hosts"] is not None:
+        data["hosts"] = [
+            _pick_fields(_model_to_dict(host), _HOST_DETAIL_FIELDS)
+            for host in model["hosts"]
+        ]
 
     return _format_payload(data)

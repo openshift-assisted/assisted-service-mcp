@@ -37,17 +37,6 @@ async def invoke_with_client[T](
     return result, inventory_client
 
 
-def mock_to_str_result(text: str) -> Mock:
-    """Build an API result object that exposes to_str().
-
-    Prefer returning real models (e.g. create_test_cluster) for tools that use
-    allowlisted formatters instead of to_str().
-    """
-    result = Mock()
-    result.to_str.return_value = text
-    return result
-
-
 def update_cluster_client(
     cluster: models.Cluster | None = None,
 ) -> Mock:

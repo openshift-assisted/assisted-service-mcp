@@ -121,7 +121,8 @@ async def alter_static_network_config_nmstate_for_host(
         - Know which host corresponds to which index (first boot = index 0, second = 1, etc.)
 
     Returns:
-        str: Updated infrastructure environment with new static network config.
+        str: Allowlisted InfraEnv summary, including static_network_config.
+            The download URL and SSH key value are omitted.
     """
     client = InventoryClient(get_access_token_func())
     infra_env_id = await _get_cluster_infra_env_id(client, cluster_id)

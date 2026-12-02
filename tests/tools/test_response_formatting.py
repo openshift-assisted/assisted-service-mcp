@@ -45,6 +45,20 @@ def test_format_cluster_summary_omits_secrets_and_pii() -> None:
     assert "X-Amz-Signature" not in result
 
 
+def test_format_cluster_summary_redacts_secret_embedded_in_status() -> None:
+    cluster = create_test_cluster(status_info="failed ssh_public_key='ssh-rsa SECRETKEY'")
+    result = format_cluster_summary(cluster)
+    assert "SECRETKEY" not in result
+    assert "*** SSH_KEY ***" in result
+
+
+def test_format_cluster_detail_includes_empty_host_list() -> None:
+    cluster = create_test_cluster()
+    cluster.hosts = []
+    result = format_cluster_detail(cluster)
+    assert "'hosts': []" in result
+
+
 def test_format_cluster_summary_reports_ssh_key_unset() -> None:
     cluster = create_test_cluster()
     result = format_cluster_summary(cluster)
@@ -67,11 +81,11 @@ def test_format_cluster_detail_includes_slim_hosts_without_sensitive_fields() ->
     assert "hid-1" in result
     assert "worker-1" in result
     assert "hosts" in result
+    assert "inventory" in result
     assert SSH_KEY not in result
     assert "super-secret" not in result
     assert "fencing_credentials" not in result
     assert "user_name" not in result
-    assert '"hostname"' not in result  # full inventory omitted
 
 
 def test_format_host_summary_omits_inventory_and_fencing() -> None:

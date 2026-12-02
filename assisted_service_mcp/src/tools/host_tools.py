@@ -43,7 +43,8 @@ async def set_host_role(
         - Cluster with infrastructure environment
 
     Returns:
-        str: Formatted string with updated host configuration showing assigned role.
+        str: Allowlisted host summary (id, role, status, hostname).
+            Inventory, fencing credentials, and usernames are omitted.
     """
     log.info("Setting role '%s' for host %s in cluster %s", role, host_id, cluster_id)
     client = InventoryClient(get_access_token_func())

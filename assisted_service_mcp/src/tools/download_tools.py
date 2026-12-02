@@ -1,4 +1,9 @@
-"""Download URL tools for the MCP server for Red Hat OpenShift assisted installer."""
+"""Download URL tools for the MCP server for Red Hat OpenShift assisted installer.
+
+Presigned download URLs are intentional capability tokens for these tools only:
+return them to the calling client, include expiry when available, and never log
+the URL value (query credentials are also covered by log redaction).
+"""
 
 import json
 from collections.abc import Callable
@@ -8,7 +13,7 @@ from typing import Annotated, Any
 from assisted_service_client import models
 from pydantic import Field
 
-from assisted_service_mcp.src.logger import log
+from assisted_service_mcp.src.logger import log, redact_sensitive_data
 from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
 
@@ -76,7 +81,7 @@ async def cluster_iso_download_url(
     except Exception as e:  # noqa: BLE001
         # Preserve the tool's user-facing error response for retrieval failures.
         log.error("Failed to retrieve infrastructure environments: %s", e)
-        return f"Error retrieving ISO URLs: {e!s}"
+        return redact_sensitive_data(f"Error retrieving ISO URLs: {e!s}")
 
     if not infra_envs:
         log.info("No infrastructure environments found for cluster %s", cluster_id)
@@ -166,7 +171,13 @@ async def cluster_credentials_download_url(
     except Exception as e:  # noqa: BLE001
         # Preserve the JSON error response expected by callers.
         log.error("Failed to retrieve credentials URL: %s", e)
-        return json.dumps({"error": f"Failed to retrieve credentials URL: {e!s}"})
+        return json.dumps(
+            {
+                "error": redact_sensitive_data(
+                    f"Failed to retrieve credentials URL: {e!s}"
+                )
+            }
+        )
 
     if not result:
         log.warning(
@@ -204,7 +215,11 @@ async def cluster_logs_download_url(
         # Preserve the JSON error response expected by callers.
         log.error("Failed to retrieve logs URL: %s", e)
         return json.dumps(
-            {"error": f"Failed to retrieve logs URL for cluster {cluster_id}: {e!s}"}
+            {
+                "error": redact_sensitive_data(
+                    f"Failed to retrieve logs URL for cluster {cluster_id}: {e!s}"
+                )
+            }
         )
 
     if not logs_url:
