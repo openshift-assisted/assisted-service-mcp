@@ -57,7 +57,8 @@ def test_format_cluster_summary_redacts_secret_embedded_in_status() -> None:
 def test_format_cluster_summary_redacts_secret_before_pprint_escapes_quotes() -> None:
     cluster = create_test_cluster(status_info="pull_secret='LEAK VALUE' \"x\"")
     result = format_cluster_summary(cluster)
-    assert "LEAK VALUE" not in result
+    assert "LEAK" not in result
+    assert "VALUE" not in result
     assert "*** PULL_SECRET ***" in result
 
 
