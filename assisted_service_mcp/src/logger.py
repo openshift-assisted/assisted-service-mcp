@@ -26,74 +26,7 @@ class SensitiveFormatter(logging.Formatter):
 
     @staticmethod
     def _filter(s: str) -> str:
-        # Dict filter
-        s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
-        s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
-        s = re.sub(
-            r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s
-        )
-        s = re.sub(
-            r"('_vsphere_password':\s+)'(.*?)'", r"\g<1>'*** VSPHERE PASSWORD ***'", s
-        )
-
-        # Object filter
-        def _redact_value(text: str, key: str, placeholder: str) -> str:
-            # Match quoted (single or double) or unquoted values, preserving spacing and quotes
-            pattern = re.compile(
-                rf"({re.escape(key)})(\s*=\s*)(?:'([^']*)'|\"([^\"]*)\"|([^\s,}}]+))"
-            )
-
-            def _repl(m: re.Match) -> str:
-                key_part = m.group(1)
-                eq_spaces = m.group(2)
-                if m.group(3) is not None:  # single-quoted
-                    return f"{key_part}{eq_spaces}'{placeholder}'"
-                if m.group(4) is not None:  # double-quoted
-                    return f'{key_part}{eq_spaces}"{placeholder}"'
-                # unquoted
-                return f"{key_part}{eq_spaces}{placeholder}"
-
-            return pattern.sub(_repl, text)
-
-        s = _redact_value(s, "pull_secret", "*** PULL_SECRET ***")
-        s = _redact_value(s, "ssh_public_key", "*** SSH_KEY ***")
-        s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
-        s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
-
-        # Redact Authorization: Bearer tokens (including base64url chars: +, /, =)
-        s = re.sub(
-            r"(['\"]?Authorization['\"]?\s*:\s*['\"]?Bearer\s+)[A-Za-z0-9._\-+/~=]+",
-            r"\g<1>*** TOKEN ***",
-            s,
-            flags=re.IGNORECASE,
-        )
-        # Redact bare Bearer tokens without Authorization header
-        s = re.sub(
-            r"(Bearer\s+)[A-Za-z0-9._\-+/~=]+",
-            r"\g<1>*** TOKEN ***",
-            s,
-            flags=re.IGNORECASE,
-        )
-        # Redact AWS presigned URL credentials
-        s = re.sub(r"(X-Amz-Signature=)[A-Fa-f0-9]+", r"\g<1>*** REDACTED ***", s)
-        s = re.sub(
-            r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s
-        )
-        s = re.sub(r"(X-Amz-Credential=)[A-Za-z0-9%/]+", r"\g<1>*** REDACTED ***", s)
-
-        s = re.sub(
-            r'("pull_secret"\s*:\s*")(?:\\.|[^"\\])*"',
-            r'\g<1>*** REDACTED ***"',
-            s,
-        )
-
-        s = re.sub(
-            r'("ssh_public_key"\s*:\s*")(?:\\.|[^"\\])*"',
-            r'\g<1>*** REDACTED ***"',
-            s,
-        )
-
-        return s
+        return redact_sensitive_data(s)
 
     def format(self, record: logging.LogRecord) -> str:
         """
@@ -107,6 +40,103 @@ class SensitiveFormatter(logging.Formatter):
         """
         original = logging.Formatter.format(self, record)
         return self._filter(original)
+
+
+def redact_sensitive_data(s: str) -> str:
+    """Redact known credentials, tokens, and secrets from a string.
+
+    Used for log formatting and for sanitizing client-facing API error details
+    so sensitive values are not echoed back through MCP tool errors.
+    """
+    # Dict filter
+    s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
+    s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
+    s = re.sub(r"('_ssh_authorized_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
+    s = re.sub(r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s)
+    s = re.sub(
+        r"('_vsphere_password':\s+)'(.*?)'", r"\g<1>'*** VSPHERE PASSWORD ***'", s
+    )
+
+    # Object filter
+    def _redact_value(text: str, key: str, placeholder: str) -> str:
+        # Match quoted (single or double) or unquoted values, preserving spacing and quotes
+        pattern = re.compile(
+            rf"({re.escape(key)})(\s*=\s*)(?:'([^']*)'|\"([^\"]*)\"|([^\s,}}]+))"
+        )
+
+        def _repl(m: re.Match) -> str:
+            key_part = m.group(1)
+            eq_spaces = m.group(2)
+            if m.group(3) is not None:  # single-quoted
+                return f"{key_part}{eq_spaces}'{placeholder}'"
+            if m.group(4) is not None:  # double-quoted
+                return f'{key_part}{eq_spaces}"{placeholder}"'
+            # unquoted
+            return f"{key_part}{eq_spaces}{placeholder}"
+
+        return pattern.sub(_repl, text)
+
+    s = _redact_value(s, "pull_secret", "*** PULL_SECRET ***")
+    s = _redact_value(s, "ssh_public_key", "*** SSH_KEY ***")
+    s = _redact_value(s, "ssh_authorized_key", "*** SSH_KEY ***")
+    s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
+    s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
+
+    # Redact Authorization: Bearer tokens (including base64url chars: +, /, =)
+    s = re.sub(
+        r"(['\"]?Authorization['\"]?\s*:\s*['\"]?Bearer\s+)[A-Za-z0-9._\-+/~=]+",
+        r"\g<1>*** TOKEN ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Redact bare Bearer tokens without Authorization header
+    s = re.sub(
+        r"(Bearer\s+)[A-Za-z0-9._\-+/~=]+",
+        r"\g<1>*** TOKEN ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Replace whole AWS-signed URLs first (they are capability tokens).
+    s = re.sub(
+        r"https?://[^\s'\"<>]+[?&][^\s'\"<>]*"
+        r"(?:X-Amz-(?:Credential|Signature|Security-Token))[^\s'\"<>]*",
+        "*** PRESIGNED_URL ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Redact AWS query credential fragments if they appear outside a full URL
+    s = re.sub(r"(X-Amz-Signature=)[A-Fa-f0-9]+", r"\g<1>*** REDACTED ***", s)
+    s = re.sub(r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s)
+    s = re.sub(r"(X-Amz-Credential=)[A-Za-z0-9%/]+", r"\g<1>*** REDACTED ***", s)
+
+    s = re.sub(
+        r'("pull_secret"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+
+    s = re.sub(
+        r'("ssh_public_key"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("ssh_authorized_key"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("vsphere_username"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("vsphere_password"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+
+    return s
 
 
 def _get_logging_level() -> int:
