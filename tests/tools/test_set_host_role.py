@@ -11,6 +11,8 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import host_tools
+from assisted_service_mcp.src.tools.response_formatting import format_host_summary
+from tests.create_objects_helpers import create_test_host
 from tests.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
 
 HOST_TOOLS_CLIENT = "assisted_service_mcp.src.tools.host_tools.InventoryClient"
@@ -20,11 +22,12 @@ INFRA_ENV_ID = "ie1"
 ROLE: Literal["auto-assign", "master", "worker"] = "worker"
 
 
-def _client(text: str = "HOST-UPDATED") -> Mock:
-    updated = Mock()
-    updated.to_str.return_value = text
+def _client() -> Mock:
+    host = create_test_host(host_id=HOST_ID, role=ROLE)
+    host.fencing_credentials = "password=secret"
+    host.user_name = "roni"
     client = Mock()
-    client.update_host = AsyncMock(return_value=updated)
+    client.update_host = AsyncMock(return_value=host)
     return client
 
 
@@ -49,12 +52,15 @@ async def _invoke(
 
 
 @pytest.mark.asyncio
-async def test_set_host_role_returns_updated_host_text() -> None:
+async def test_set_host_role_returns_allowlisted_host_summary() -> None:
     client = _client()
+    host = client.update_host.return_value
 
     result, inventory_client, infra_env_lookup = await _invoke(client)
 
-    assert result == "HOST-UPDATED"
+    assert result == format_host_summary(host)
+    assert "secret" not in result
+    assert "roni" not in result
     inventory_client.assert_called_once_with(TEST_TOKEN)
     infra_env_lookup.assert_awaited_once_with(client, CLUSTER_ID)
     client.update_host.assert_awaited_once_with(HOST_ID, INFRA_ENV_ID, host_role=ROLE)

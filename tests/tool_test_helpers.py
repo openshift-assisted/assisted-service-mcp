@@ -4,6 +4,10 @@ from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
 from unittest.mock import AsyncMock, Mock, patch
 
+from assisted_service_client import models
+
+from tests.create_objects_helpers import create_test_cluster
+
 TEST_TOKEN = "test-access-token"
 
 
@@ -34,16 +38,24 @@ async def invoke_with_client[T](
 
 
 def mock_to_str_result(text: str) -> Mock:
-    """Build an API result object that exposes to_str()."""
+    """Build an API result object that exposes to_str().
+
+    Prefer returning real models (e.g. create_test_cluster) for tools that use
+    allowlisted formatters instead of to_str().
+    """
     result = Mock()
     result.to_str.return_value = text
     return result
 
 
-def update_cluster_client(text: str = "UPDATED") -> Mock:
-    """InventoryClient mock whose update_cluster returns a to_str result."""
+def update_cluster_client(
+    cluster: models.Cluster | None = None,
+) -> Mock:
+    """InventoryClient mock whose update_cluster returns a Cluster model."""
     client = Mock()
-    client.update_cluster = AsyncMock(return_value=mock_to_str_result(text))
+    client.update_cluster = AsyncMock(
+        return_value=cluster or create_test_cluster(cluster_id="cid")
+    )
     return client
 
 

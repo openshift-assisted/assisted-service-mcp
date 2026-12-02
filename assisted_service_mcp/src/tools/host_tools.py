@@ -8,6 +8,7 @@ from pydantic import Field
 from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
+from assisted_service_mcp.src.tools.response_formatting import format_host_summary
 from assisted_service_mcp.src.tools.shared_helpers import _get_cluster_infra_env_id
 
 
@@ -53,4 +54,4 @@ async def set_host_role(
     # Update the host with the specified role
     result = await client.update_host(host_id, infra_env_id, host_role=role)
     log.info("Successfully set role for host %s in cluster %s", host_id, cluster_id)
-    return result.to_str()
+    return format_host_summary(result)

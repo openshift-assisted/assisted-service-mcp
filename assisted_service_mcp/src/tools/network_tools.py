@@ -11,6 +11,7 @@ from pydantic import Field
 from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
+from assisted_service_mcp.src.tools.response_formatting import format_infra_env_summary
 from assisted_service_mcp.src.tools.shared_helpers import _get_cluster_infra_env_id
 from assisted_service_mcp.src.utils.static_network import (
     NMStateTemplateParams,
@@ -146,7 +147,7 @@ async def alter_static_network_config_nmstate_for_host(
     result = await client.update_infra_env(
         infra_env_id, static_network_config=static_network_config
     )
-    return result.to_str()
+    return format_infra_env_summary(result)
 
 
 @track_tool_usage()
