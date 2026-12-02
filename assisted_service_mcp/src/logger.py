@@ -51,12 +51,8 @@ def redact_sensitive_data(s: str) -> str:
     # Dict filter
     s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
     s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
-    s = re.sub(
-        r"('_ssh_authorized_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s
-    )
-    s = re.sub(
-        r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s
-    )
+    s = re.sub(r"('_ssh_authorized_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
+    s = re.sub(r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s)
     s = re.sub(
         r"('_vsphere_password':\s+)'(.*?)'", r"\g<1>'*** VSPHERE PASSWORD ***'", s
     )
@@ -110,9 +106,7 @@ def redact_sensitive_data(s: str) -> str:
     )
     # Redact AWS query credential fragments if they appear outside a full URL
     s = re.sub(r"(X-Amz-Signature=)[A-Fa-f0-9]+", r"\g<1>*** REDACTED ***", s)
-    s = re.sub(
-        r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s
-    )
+    s = re.sub(r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s)
     s = re.sub(r"(X-Amz-Credential=)[A-Za-z0-9%/]+", r"\g<1>*** REDACTED ***", s)
 
     s = re.sub(

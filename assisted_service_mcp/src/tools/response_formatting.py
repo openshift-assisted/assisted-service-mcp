@@ -139,9 +139,7 @@ def format_infra_env_summary(infra_env: Any) -> str:
 def format_cluster_summary(cluster: Any) -> str:
     """Format a Cluster for mutate-tool confirmations (allowlisted fields only)."""
     model = _model_to_dict(cluster)
-    data = _with_ssh_public_key_set(
-        _pick_fields(model, _CLUSTER_SUMMARY_FIELDS), model
-    )
+    data = _with_ssh_public_key_set(_pick_fields(model, _CLUSTER_SUMMARY_FIELDS), model)
     return _format_payload(data)
 
 

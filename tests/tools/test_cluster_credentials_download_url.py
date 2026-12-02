@@ -16,6 +16,7 @@ from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAP
 from assisted_service_mcp.src.tools import download_tools
 from tests.tool_test_helpers import (
     TEST_TOKEN,
+    FakePresignedUrl,
     patch_inventory_client,
     test_token,
 )
@@ -27,12 +28,6 @@ PRESIGNED_CREDENTIALS_URL = (
     "https://s3.example/kubeconfig?X-Amz-Credential=AKIA&X-Amz-Signature=cred123"
     "&X-Amz-Security-Token=tok"
 )
-
-
-class _PresignedUrl:
-    def __init__(self, url: str, expires_at: datetime | None) -> None:
-        self.url = url
-        self.expires_at = expires_at
 
 
 def _client(result: object) -> Mock:
@@ -61,7 +56,7 @@ async def _invoke(
 async def test_cluster_credentials_download_url_returns_url_without_expiration(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    client = _client(_PresignedUrl(PRESIGNED_CREDENTIALS_URL, None))
+    client = _client(FakePresignedUrl(PRESIGNED_CREDENTIALS_URL, None))
 
     with caplog.at_level(logging.INFO, logger=log.name):
         result, inventory_client = await _invoke(client)
@@ -75,7 +70,7 @@ async def test_cluster_credentials_download_url_returns_url_without_expiration(
 @pytest.mark.asyncio
 async def test_cluster_credentials_download_url_includes_expiration() -> None:
     client = _client(
-        _PresignedUrl(
+        FakePresignedUrl(
             "https://u/kubeconfig",
             datetime.fromisoformat("2025-01-01T00:00:00+00:00"),
         )

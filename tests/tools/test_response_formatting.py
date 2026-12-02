@@ -46,7 +46,9 @@ def test_format_cluster_summary_omits_secrets_and_pii() -> None:
 
 
 def test_format_cluster_summary_redacts_secret_embedded_in_status() -> None:
-    cluster = create_test_cluster(status_info="failed ssh_public_key='ssh-rsa SECRETKEY'")
+    cluster = create_test_cluster(
+        status_info="failed ssh_public_key='ssh-rsa SECRETKEY'"
+    )
     result = format_cluster_summary(cluster)
     assert "SECRETKEY" not in result
     assert "*** SSH_KEY ***" in result

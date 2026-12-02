@@ -7,7 +7,6 @@ directly and do not start the MCP server.
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-
 from assisted_service_client import models
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
