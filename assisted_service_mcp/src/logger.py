@@ -125,6 +125,16 @@ def redact_sensitive_data(s: str) -> str:
         r'\g<1>*** REDACTED ***"',
         s,
     )
+    s = re.sub(
+        r'("vsphere_username"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("vsphere_password"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
 
     return s
 

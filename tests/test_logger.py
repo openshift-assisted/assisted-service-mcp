@@ -165,6 +165,18 @@ def test_redact_json_ssh_public_key() -> None:
     assert "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" not in redacted
 
 
+def test_redact_json_vsphere_credentials() -> None:
+    original = (
+        '{"vsphere_username": "admin-user", "vsphere_password": "s3cret-pass", '
+        '"other": "data"}'
+    )
+    redacted = filter_text(original)
+    assert '"vsphere_username": "*** REDACTED ***"' in redacted
+    assert '"vsphere_password": "*** REDACTED ***"' in redacted
+    assert "admin-user" not in redacted
+    assert "s3cret-pass" not in redacted
+
+
 def test_redact_json_ssh_authorized_key() -> None:
     original = (
         '{"ssh_authorized_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC...", '

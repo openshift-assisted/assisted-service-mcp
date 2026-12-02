@@ -108,9 +108,21 @@ def _pick_fields(data: Mapping[str, Any], fields: Iterable[str]) -> dict[str, An
     return {key: data[key] for key in fields if key in data and data[key] is not None}
 
 
+def _redact_strings(value: Any) -> Any:
+    """Redact secrets in strings before pprint escapes their quotes."""
+    if isinstance(value, str):
+        return redact_sensitive_data(value)
+    if isinstance(value, Mapping):
+        return {key: _redact_strings(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_redact_strings(item) for item in value]
+    return value
+
+
 def _format_payload(payload: Mapping[str, Any]) -> str:
     """Render an allowlisted payload and strip any secret that slipped into a field."""
-    return redact_sensitive_data(pprint.pformat(dict(payload), sort_dicts=False))
+    cleaned = _redact_strings(dict(payload))
+    return redact_sensitive_data(pprint.pformat(cleaned, sort_dicts=False))
 
 
 def _with_ssh_public_key_set(
