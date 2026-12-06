@@ -11,7 +11,10 @@ import pprint
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from assisted_service_mcp.src.logger import redact_sensitive_data
+from assisted_service_mcp.src.logger import (
+    redact_sensitive_data,
+    redact_sensitive_object,
+)
 
 # Cluster fields useful across mutate/read tools. Intentionally omits:
 # ssh_public_key, user_name, email_domain, http(s)_proxy, image_info (may embed
@@ -110,13 +113,7 @@ def _pick_fields(data: Mapping[str, Any], fields: Iterable[str]) -> dict[str, An
 
 def _redact_strings(value: Any) -> Any:
     """Redact secrets in strings before pprint escapes their quotes."""
-    if isinstance(value, str):
-        return redact_sensitive_data(value)
-    if isinstance(value, Mapping):
-        return {key: _redact_strings(item) for key, item in value.items()}
-    if isinstance(value, list):
-        return [_redact_strings(item) for item in value]
-    return value
+    return redact_sensitive_object(value)
 
 
 def _format_payload(payload: Mapping[str, Any]) -> str:

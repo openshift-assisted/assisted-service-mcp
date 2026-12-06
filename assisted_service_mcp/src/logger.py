@@ -7,9 +7,12 @@ and vSphere credentials from log messages.
 """
 
 # -*- coding: utf-8 -*-
+import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
+from typing import Any
 
 
 class SensitiveFormatter(logging.Formatter):
@@ -42,12 +45,68 @@ class SensitiveFormatter(logging.Formatter):
         return self._filter(original)
 
 
+_SENSITIVE_VALUE_KEYS: dict[str, str] = {
+    "pull_secret": "*** REDACTED ***",
+    "ssh_public_key": "*** REDACTED ***",
+    "ssh_authorized_key": "*** REDACTED ***",
+    "vsphere_username": "*** REDACTED ***",
+    "vsphere_password": "*** REDACTED ***",
+    "authorization": "*** TOKEN ***",
+}
+
+_SSH_KEY_TYPE = (
+    r"(?:ssh-(?:rsa|ed25519|dss)"
+    r"|ecdsa-sha2-nistp(?:256|384|521)"
+    r"|sk-(?:ssh-ed25519@openssh\.com|ecdsa-sha2-nistp256@openssh\.com))"
+)
+
+
+def _load_json_container(text: str) -> Any | None:
+    """Load a JSON object or array, ignoring scalar and invalid JSON text."""
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict | list) else None
+
+
+def redact_sensitive_object(value: Any) -> Any:
+    """Recursively redact sensitive keys and JSON strings in structured data."""
+    if isinstance(value, Mapping):
+        redacted: dict[Any, Any] = {}
+        for key, item in value.items():
+            normalized_key = key.lower() if isinstance(key, str) else key
+            if normalized_key in _SENSITIVE_VALUE_KEYS:
+                redacted[key] = _SENSITIVE_VALUE_KEYS[normalized_key]
+            else:
+                redacted[key] = redact_sensitive_object(item)
+        return redacted
+    if isinstance(value, list):
+        return [redact_sensitive_object(item) for item in value]
+    if isinstance(value, str):
+        return redact_sensitive_data(value)
+    return value
+
+
 def redact_sensitive_data(s: str) -> str:
     """Redact known credentials, tokens, and secrets from a string.
 
     Used for log formatting and for sanitizing client-facing API error details
     so sensitive values are not echoed back through MCP tool errors.
     """
+    parsed_json = _load_json_container(s)
+    if parsed_json is not None:
+        redacted = redact_sensitive_object(parsed_json)
+        # Leave harmless JSON untouched. Re-serializing every object strips
+        # spaces from API error bodies that contain no secrets.
+        if redacted == parsed_json:
+            return s
+        return json.dumps(
+            redacted,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+
     # Dict filter
     s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
     s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
@@ -81,6 +140,13 @@ def redact_sensitive_data(s: str) -> str:
     s = _redact_value(s, "ssh_authorized_key", "*** SSH_KEY ***")
     s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
     s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
+
+    # Redact SSH key material that appears in free-text validation messages.
+    s = re.sub(
+        rf"\b({_SSH_KEY_TYPE})\s+[^\s,}}\]]+(?:\s+[^\s,}}\]]+)?",
+        r"\1 *** SSH_KEY ***",
+        s,
+    )
 
     # Redact Authorization: Bearer tokens (including base64url chars: +, /, =)
     s = re.sub(
@@ -211,7 +277,8 @@ def configure_logging() -> logging.Logger:
     target_logger = logging.getLogger(logger_name)
 
     # Configure third-party loggers
-    logging.getLogger("requests").setLevel(logging.ERROR)
+    requests_logger = logging.getLogger("requests")
+    requests_logger.setLevel(logging.ERROR)
     urllib3_logger = logging.getLogger("urllib3")
 
     # Reset handlers to prevent duplicates on reconfiguration
@@ -225,6 +292,11 @@ def configure_logging() -> logging.Logger:
     # Set levels
     urllib3_logger.setLevel(logging.ERROR)
     target_logger.setLevel(_get_logging_level())
+
+    # Keep sensitive records inside handlers that use SensitiveFormatter.
+    target_logger.propagate = False
+    urllib3_logger.propagate = False
+    requests_logger.propagate = False
 
     # Optional file logging
     if settings.LOG_TO_FILE:

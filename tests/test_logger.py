@@ -6,7 +6,10 @@ import sys
 from collections.abc import Generator
 from contextlib import contextmanager
 
-from assisted_service_mcp.src.logger import SensitiveFormatter
+from assisted_service_mcp.src.logger import (
+    SensitiveFormatter,
+    redact_sensitive_data,
+)
 
 _SETTINGS_MODULE = "assisted_service_mcp.src.settings"
 
@@ -71,6 +74,27 @@ def test_configure_logging_with_file() -> None:
         assert logger.level == logging.INFO
         assert any(isinstance(h, logging.StreamHandler) for h in logger.handlers)
         assert any(isinstance(h, logging.FileHandler) for h in logger.handlers)
+
+
+def test_configure_logging_uses_safe_propagation_and_module_logger() -> None:
+    with _temporary_settings(
+        {
+            "LOGGER_NAME": "assisted-mcp-wiring",
+            "LOGGING_LEVEL": "INFO",
+            "LOG_TO_FILE": "false",
+        }
+    ):
+        logger_mod = importlib.import_module("assisted_service_mcp.src.logger")
+        logger = logger_mod.configure_logging()
+
+        assert logger_mod.log is logger
+        assert logger.propagate is False
+        assert logging.getLogger("urllib3").propagate is False
+        assert logging.getLogger("requests").propagate is False
+        assert all(
+            isinstance(handler.formatter, SensitiveFormatter)
+            for handler in logger.handlers
+        )
 
 
 def filter_text(text: str) -> str:
@@ -143,7 +167,10 @@ def test_redact_x_amz_signature() -> None:
 def test_redact_json_pull_secret() -> None:
     original = '{"pull_secret": "super-secret-value", "other": "data"}'
     redacted = filter_text(original)
-    assert '"pull_secret": "*** REDACTED ***"' in redacted
+    assert json.loads(redacted) == {
+        "pull_secret": "*** REDACTED ***",
+        "other": "data",
+    }
     assert "super-secret-value" not in redacted
 
 
@@ -161,7 +188,10 @@ def test_redact_json_pull_secret_with_escaped_quotes() -> None:
 def test_redact_json_ssh_public_key() -> None:
     original = '{"ssh_public_key": "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC...", "other": "data"}'
     redacted = filter_text(original)
-    assert '"ssh_public_key": "*** REDACTED ***"' in redacted
+    assert json.loads(redacted) == {
+        "ssh_public_key": "*** REDACTED ***",
+        "other": "data",
+    }
     assert "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" not in redacted
 
 
@@ -171,8 +201,11 @@ def test_redact_json_vsphere_credentials() -> None:
         '"other": "data"}'
     )
     redacted = filter_text(original)
-    assert '"vsphere_username": "*** REDACTED ***"' in redacted
-    assert '"vsphere_password": "*** REDACTED ***"' in redacted
+    assert json.loads(redacted) == {
+        "vsphere_username": "*** REDACTED ***",
+        "vsphere_password": "*** REDACTED ***",
+        "other": "data",
+    }
     assert "admin-user" not in redacted
     assert "s3cret-pass" not in redacted
 
@@ -183,8 +216,44 @@ def test_redact_json_ssh_authorized_key() -> None:
         '"other": "data"}'
     )
     redacted = filter_text(original)
-    assert '"ssh_authorized_key": "*** REDACTED ***"' in redacted
+    assert json.loads(redacted) == {
+        "ssh_authorized_key": "*** REDACTED ***",
+        "other": "data",
+    }
     assert "ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQC" not in redacted
+
+
+def test_redact_json_without_secrets_keeps_original_text() -> None:
+    original = '{"message": "Cluster not found", "code": "CLUSTER_NOT_FOUND"}'
+    assert redact_sensitive_data(original) == original
+
+
+def test_redact_nested_json_string() -> None:
+    inner = json.dumps({"ssh_public_key": "ssh-rsa SHOULD-NOT-LEAK"})
+    body = json.dumps(
+        {
+            "message": inner,
+            "nested": {"pull_secret": "SHOULD-NOT-LEAK"},
+            "items": [{"authorization": "Bearer SHOULD-NOT-LEAK"}],
+        }
+    )
+
+    redacted = redact_sensitive_data(body)
+    parsed = json.loads(redacted)
+
+    assert json.loads(parsed["message"]) == {"ssh_public_key": "*** REDACTED ***"}
+    assert parsed["nested"] == {"pull_secret": "*** REDACTED ***"}
+    assert parsed["items"] == [{"authorization": "*** TOKEN ***"}]
+    assert "SHOULD-NOT-LEAK" not in redacted
+
+
+def test_redact_free_text_ssh_key() -> None:
+    original = "Invalid SSH key ssh-rsa SHOULD-NOT-LEAK user@example.com"
+    redacted = redact_sensitive_data(original)
+
+    assert redacted == "Invalid SSH key ssh-rsa *** SSH_KEY ***"
+    assert "SHOULD-NOT-LEAK" not in redacted
+    assert "user@example.com" not in redacted
 
 
 def test_redact_object_style_ssh_authorized_key() -> None:
