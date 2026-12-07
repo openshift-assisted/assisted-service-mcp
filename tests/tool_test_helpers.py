@@ -2,9 +2,22 @@
 
 from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
+from datetime import datetime
 from unittest.mock import AsyncMock, Mock, patch
 
+from assisted_service_client import models
+
+from tests.create_objects_helpers import create_test_cluster
+
 TEST_TOKEN = "test-access-token"
+
+
+class FakePresignedUrl:
+    """Stand-in for the Assisted Service PresignedUrl model in download-tool tests."""
+
+    def __init__(self, url: str | None, expires_at: datetime | None) -> None:
+        self.url = url
+        self.expires_at = expires_at
 
 
 def test_token() -> str:
@@ -33,17 +46,14 @@ async def invoke_with_client[T](
     return result, inventory_client
 
 
-def mock_to_str_result(text: str) -> Mock:
-    """Build an API result object that exposes to_str()."""
-    result = Mock()
-    result.to_str.return_value = text
-    return result
-
-
-def update_cluster_client(text: str = "UPDATED") -> Mock:
-    """InventoryClient mock whose update_cluster returns a to_str result."""
+def update_cluster_client(
+    cluster: models.Cluster | None = None,
+) -> Mock:
+    """InventoryClient mock whose update_cluster returns a Cluster model."""
     client = Mock()
-    client.update_cluster = AsyncMock(return_value=mock_to_str_result(text))
+    client.update_cluster = AsyncMock(
+        return_value=cluster or create_test_cluster(cluster_id="cid")
+    )
     return client
 
 

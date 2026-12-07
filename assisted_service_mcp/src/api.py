@@ -4,20 +4,32 @@ This module initializes the FastMCP server and creates an ASGI app
 for deployment with uvicorn or any ASGI server.
 """
 
-from assisted_service_mcp.src.logger import configure_logging, log
-from assisted_service_mcp.src.mcp import AssistedServiceMCPServer
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from assisted_service_mcp.src.logger import configure_logging
 from assisted_service_mcp.src.settings import settings
 
-# Ensure logging is configured before any module-level log usage
-configure_logging()
+if TYPE_CHECKING:
+    from assisted_service_mcp.src.mcp import AssistedServiceMCPServer
 
-# Initialize the MCP server
-server = AssistedServiceMCPServer()
+
+configured_logger = configure_logging()
+
+
+def _create_server() -> AssistedServiceMCPServer:
+    from assisted_service_mcp.src.mcp import AssistedServiceMCPServer
+
+    return AssistedServiceMCPServer()
+
+
+server = _create_server()
 
 # Create ASGI app with configured transport
 SUPPORTED_TRANSPORTS = {"sse", "streamable-http"}
 if settings.TRANSPORT and settings.TRANSPORT not in SUPPORTED_TRANSPORTS:
-    log.warning(
+    configured_logger.warning(
         "Unsupported TRANSPORT=%r (supported: %s).",
         settings.TRANSPORT,
         ", ".join(sorted(SUPPORTED_TRANSPORTS)),
@@ -27,7 +39,7 @@ app = server.mcp.http_app(
     stateless_http=stateless,
     transport=settings.TRANSPORT,
 )
-log.info(
+configured_logger.info(
     "Using %s transport (%s)",
     "SSE" if settings.TRANSPORT == "sse" else "StreamableHTTP",
     "stateful" if settings.TRANSPORT == "sse" else "stateless",

@@ -11,6 +11,10 @@ from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.service_client.helpers import Helpers
+from assisted_service_mcp.src.tools.response_formatting import (
+    format_cluster_detail,
+    format_cluster_summary,
+)
 from assisted_service_mcp.src.tools.shared_helpers import wrap_untrusted_data
 from assisted_service_mcp.src.utils.log_analyzer import runner
 
@@ -94,17 +98,16 @@ async def cluster_info(
         - Valid cluster UUID (from list_clusters or create_cluster)
 
     Returns:
-        str: A formatted string containing detailed cluster information including:
-            - Cluster name, ID, and OpenShift version
-            - Installation status and progress
-            - Network configuration (VIPs, subnets)
-            - Host information and roles
+        str: Allowlisted cluster detail. Includes name, ID, version, status,
+            network settings, validations, and per-host id/role/status/inventory.
+            SSH keys, usernames, download URLs, and fencing credentials are omitted.
+            ssh_public_key_set reports whether an SSH key is configured.
     """
     log.info("Retrieving cluster information for cluster_id: %s", cluster_id)
     client = InventoryClient(get_access_token_func())
     result = await client.get_cluster(cluster_id=cluster_id)
     log.info("Successfully retrieved cluster information for %s", cluster_id)
-    return wrap_untrusted_data(result.to_str())
+    return wrap_untrusted_data(format_cluster_detail(result))
 
 
 @track_tool_usage()
@@ -311,7 +314,8 @@ async def set_cluster_vips(
         - Two unused IP addresses within the cluster subnet
 
     Returns:
-        str: Formatted string with updated cluster configuration including VIP addresses.
+        str: Allowlisted cluster summary including the API and ingress VIPs.
+            SSH keys and download URLs are omitted.
     """
     log.info(
         "Setting VIPs for cluster %s: API VIP=%s, Ingress VIP=%s",
@@ -324,7 +328,7 @@ async def set_cluster_vips(
         cluster_id, api_vip=api_vip, ingress_vip=ingress_vip
     )
     log.info("Successfully set VIPs for cluster %s", cluster_id)
-    return result.to_str()
+    return format_cluster_summary(result)
 
 
 @track_tool_usage()
@@ -352,13 +356,14 @@ async def set_cluster_platform(
         - Compatible platform choice for cluster type (single-node requires 'none')
 
     Returns:
-        str: Formatted string with updated cluster configuration and new platform setting.
+        str: Allowlisted cluster summary including the platform.
+            SSH keys and download URLs are omitted.
     """
     log.info("Setting platform '%s' for cluster %s", platform, cluster_id)
     client = InventoryClient(get_access_token_func())
     result = await client.update_cluster(cluster_id, platform=platform)
     log.info("Successfully set platform for cluster %s", cluster_id)
-    return result.to_str()
+    return format_cluster_summary(result)
 
 
 @track_tool_usage()
@@ -382,13 +387,14 @@ async def install_cluster(
         - For SNO: 1 node with sufficient resources
 
     Returns:
-        str: Formatted string with cluster status and installation progress information.
+        str: Allowlisted cluster summary with status and installation progress.
+            SSH keys and download URLs are omitted.
     """
     log.info("Initiating installation for cluster_id: %s", cluster_id)
     client = InventoryClient(get_access_token_func())
     result = await client.install_cluster(cluster_id)
     log.info("Successfully triggered installation for cluster %s", cluster_id)
-    return result.to_str()
+    return format_cluster_summary(result)
 
 
 @track_tool_usage()
@@ -416,7 +422,9 @@ async def set_cluster_ssh_key(
         - Valid SSH public key in OpenSSH format (starts with ssh-rsa, ssh-ed25519, etc.)
 
     Returns:
-        str: Formatted string with updated cluster configuration, or error message if boot image update fails.
+        str: Allowlisted cluster summary. The key value is not returned;
+            ssh_public_key_set is true when a key is configured. On a partial
+            InfraEnv failure, the same summary is included in the error text.
     """
     log.info("Setting SSH public key for cluster %s", cluster_id)
 
@@ -435,24 +443,32 @@ async def set_cluster_ssh_key(
     result = await client.update_cluster(cluster_id, ssh_public_key=ssh_public_key)
     log.info("Successfully updated cluster %s with new SSH key", cluster_id)
 
+    cluster_summary = format_cluster_summary(result)
+
     # Get the InfraEnv ID and update it
     try:
         infra_env_id = await _get_cluster_infra_env_id(client, cluster_id)
     except ValueError as e:
         log.error("Failed to get InfraEnv ID: %s", str(e))
-        return f"Cluster key updated, but failed to get InfraEnv ID: {e!s}. New cluster: {result.to_str()}"
+        return (
+            f"Cluster key updated, but failed to get InfraEnv ID: {e!s}. "
+            f"New cluster: {cluster_summary}"
+        )
 
     try:
         await client.update_infra_env(infra_env_id, ssh_authorized_key=ssh_public_key)
         log.info("Successfully updated InfraEnv %s with new SSH key", infra_env_id)
     except AssistedServiceAPIError as e:
         log.error("Failed to update InfraEnv %s: %s", infra_env_id, str(e))
-        return f"Cluster key updated, but boot image key update failed. New cluster: {result.to_str()}"
+        return (
+            "Cluster key updated, but boot image key update failed. "
+            f"New cluster: {cluster_summary}"
+        )
 
     log.info(
         "Successfully updated SSH key for cluster %s and its InfraEnvs", cluster_id
     )
-    return result.to_str()
+    return cluster_summary
 
 
 @track_tool_usage()

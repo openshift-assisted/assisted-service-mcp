@@ -7,9 +7,12 @@ and vSphere credentials from log messages.
 """
 
 # -*- coding: utf-8 -*-
+import json
 import logging
 import re
 import sys
+from collections.abc import Mapping
+from typing import Any
 
 
 class SensitiveFormatter(logging.Formatter):
@@ -26,74 +29,7 @@ class SensitiveFormatter(logging.Formatter):
 
     @staticmethod
     def _filter(s: str) -> str:
-        # Dict filter
-        s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
-        s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
-        s = re.sub(
-            r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s
-        )
-        s = re.sub(
-            r"('_vsphere_password':\s+)'(.*?)'", r"\g<1>'*** VSPHERE PASSWORD ***'", s
-        )
-
-        # Object filter
-        def _redact_value(text: str, key: str, placeholder: str) -> str:
-            # Match quoted (single or double) or unquoted values, preserving spacing and quotes
-            pattern = re.compile(
-                rf"({re.escape(key)})(\s*=\s*)(?:'([^']*)'|\"([^\"]*)\"|([^\s,}}]+))"
-            )
-
-            def _repl(m: re.Match) -> str:
-                key_part = m.group(1)
-                eq_spaces = m.group(2)
-                if m.group(3) is not None:  # single-quoted
-                    return f"{key_part}{eq_spaces}'{placeholder}'"
-                if m.group(4) is not None:  # double-quoted
-                    return f'{key_part}{eq_spaces}"{placeholder}"'
-                # unquoted
-                return f"{key_part}{eq_spaces}{placeholder}"
-
-            return pattern.sub(_repl, text)
-
-        s = _redact_value(s, "pull_secret", "*** PULL_SECRET ***")
-        s = _redact_value(s, "ssh_public_key", "*** SSH_KEY ***")
-        s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
-        s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
-
-        # Redact Authorization: Bearer tokens (including base64url chars: +, /, =)
-        s = re.sub(
-            r"(['\"]?Authorization['\"]?\s*:\s*['\"]?Bearer\s+)[A-Za-z0-9._\-+/~=]+",
-            r"\g<1>*** TOKEN ***",
-            s,
-            flags=re.IGNORECASE,
-        )
-        # Redact bare Bearer tokens without Authorization header
-        s = re.sub(
-            r"(Bearer\s+)[A-Za-z0-9._\-+/~=]+",
-            r"\g<1>*** TOKEN ***",
-            s,
-            flags=re.IGNORECASE,
-        )
-        # Redact AWS presigned URL credentials
-        s = re.sub(r"(X-Amz-Signature=)[A-Fa-f0-9]+", r"\g<1>*** REDACTED ***", s)
-        s = re.sub(
-            r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s
-        )
-        s = re.sub(r"(X-Amz-Credential=)[A-Za-z0-9%/]+", r"\g<1>*** REDACTED ***", s)
-
-        s = re.sub(
-            r'("pull_secret"\s*:\s*")(?:\\.|[^"\\])*"',
-            r'\g<1>*** REDACTED ***"',
-            s,
-        )
-
-        s = re.sub(
-            r'("ssh_public_key"\s*:\s*")(?:\\.|[^"\\])*"',
-            r'\g<1>*** REDACTED ***"',
-            s,
-        )
-
-        return s
+        return redact_sensitive_data(s)
 
     def format(self, record: logging.LogRecord) -> str:
         """
@@ -107,6 +43,184 @@ class SensitiveFormatter(logging.Formatter):
         """
         original = logging.Formatter.format(self, record)
         return self._filter(original)
+
+
+_SENSITIVE_VALUE_KEYS: dict[str, str] = {
+    "pull_secret": "*** REDACTED ***",
+    "ssh_public_key": "*** REDACTED ***",
+    "ssh_authorized_key": "*** REDACTED ***",
+    "vsphere_username": "*** REDACTED ***",
+    "vsphere_password": "*** REDACTED ***",
+    "authorization": "*** TOKEN ***",
+}
+
+_SSH_KEY_TYPE = (
+    r"(?:ssh-(?:rsa|ed25519|dss)"
+    r"|ecdsa-sha2-nistp(?:256|384|521)"
+    r"|sk-(?:ssh-ed25519@openssh\.com|ecdsa-sha2-nistp256@openssh\.com))"
+)
+# Key blob, not an ordinary word. Requires 4+ base64-like characters and at
+# least one uppercase letter, digit, or base64 symbol so "is" / "not" stay put.
+_SSH_KEY_BLOB = (
+    r"(?=[A-Za-z0-9+/=-]{4,})(?=[A-Za-z0-9+/=-]*[A-Z0-9+/=])[A-Za-z0-9+/=-]+"
+)
+# One free-text token after a key type: blob or comment, not a new line.
+_SSH_FREE_TEXT_TOKEN = r"[^\s,}\]]+"
+
+
+def _load_json_container(text: str) -> Any | None:
+    """Load a JSON object or array, ignoring scalar and invalid JSON text."""
+    try:
+        parsed = json.loads(text)
+    except (json.JSONDecodeError, TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict | list) else None
+
+
+def redact_sensitive_object(value: Any) -> Any:
+    """Recursively redact sensitive keys and JSON strings in structured data."""
+    if isinstance(value, Mapping):
+        redacted: dict[Any, Any] = {}
+        for key, item in value.items():
+            normalized_key = key.lower() if isinstance(key, str) else key
+            if normalized_key in _SENSITIVE_VALUE_KEYS:
+                redacted[key] = _SENSITIVE_VALUE_KEYS[normalized_key]
+            else:
+                redacted[key] = redact_sensitive_object(item)
+        return redacted
+    if isinstance(value, list):
+        return [redact_sensitive_object(item) for item in value]
+    if isinstance(value, str):
+        return redact_sensitive_data(value)
+    return value
+
+
+def redact_sensitive_data(s: str) -> str:
+    """Redact known credentials, tokens, and secrets from a string.
+
+    Used for log formatting and for sanitizing client-facing API error details
+    so sensitive values are not echoed back through MCP tool errors.
+    """
+    parsed_json = _load_json_container(s)
+    if parsed_json is not None:
+        redacted = redact_sensitive_object(parsed_json)
+        # Leave harmless JSON untouched. Re-serializing every object strips
+        # spaces from API error bodies that contain no secrets.
+        if redacted == parsed_json:
+            return s
+        return json.dumps(
+            redacted,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+
+    # Dict filter
+    s = re.sub(r"('_pull_secret':\s+)'(.*?)'", r"\g<1>'*** PULL_SECRET ***'", s)
+    s = re.sub(r"('_ssh_public_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
+    s = re.sub(r"('_ssh_authorized_key':\s+)'(.*?)'", r"\g<1>'*** SSH_KEY ***'", s)
+    s = re.sub(r"('_vsphere_username':\s+)'(.*?)'", r"\g<1>'*** VSPHERE USER ***'", s)
+    s = re.sub(
+        r"('_vsphere_password':\s+)'(.*?)'", r"\g<1>'*** VSPHERE PASSWORD ***'", s
+    )
+
+    # Object filter
+    def _redact_value(text: str, key: str, placeholder: str) -> str:
+        # Match quoted (single or double) or unquoted values, preserving spacing and quotes
+        pattern = re.compile(
+            rf"({re.escape(key)})(\s*=\s*)(?:'([^']*)'|\"([^\"]*)\"|([^\s,}}]+))"
+        )
+
+        def _repl(m: re.Match) -> str:
+            key_part = m.group(1)
+            eq_spaces = m.group(2)
+            if m.group(3) is not None:  # single-quoted
+                return f"{key_part}{eq_spaces}'{placeholder}'"
+            if m.group(4) is not None:  # double-quoted
+                return f'{key_part}{eq_spaces}"{placeholder}"'
+            # unquoted
+            return f"{key_part}{eq_spaces}{placeholder}"
+
+        return pattern.sub(_repl, text)
+
+    s = _redact_value(s, "pull_secret", "*** PULL_SECRET ***")
+    s = _redact_value(s, "ssh_public_key", "*** SSH_KEY ***")
+    s = _redact_value(s, "ssh_authorized_key", "*** SSH_KEY ***")
+    s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
+    s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
+
+    # Redact bearer tokens before SSH matching. The SSH comment would otherwise
+    # consume a following "Bearer" prefix and leave the token in place.
+    s = re.sub(
+        r"(['\"]?Authorization['\"]?\s*:\s*['\"]?Bearer\s+)[A-Za-z0-9._\-+/~=]+",
+        r"\g<1>*** TOKEN ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    s = re.sub(
+        r"(Bearer\s+)[A-Za-z0-9._\-+/~=]+",
+        r"\g<1>*** TOKEN ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Validation messages can echo a malformed lowercase blob and a comment.
+    # Those are not key-shaped, so the general blob rule would leave them.
+    # "ssh-rsa is not supported" has no "Invalid SSH key" prefix and stays put.
+    s = re.sub(
+        rf"((?i:invalid[ \t]+ssh[ \t]+key)[ \t]+)"
+        rf"({_SSH_KEY_TYPE})[ \t]+{_SSH_FREE_TEXT_TOKEN}"
+        rf"(?:[ \t]+{_SSH_FREE_TEXT_TOKEN})?",
+        r"\1\2 *** SSH_KEY ***",
+        s,
+    )
+    # Redact SSH key material in other free text. Horizontal whitespace only,
+    # so a key cannot swallow a Bearer token on the next line.
+    s = re.sub(
+        rf"\b({_SSH_KEY_TYPE})[ \t]+{_SSH_KEY_BLOB}"
+        rf"(?:[ \t]+{_SSH_FREE_TEXT_TOKEN})?",
+        r"\1 *** SSH_KEY ***",
+        s,
+    )
+    # Replace whole AWS-signed URLs first (they are capability tokens).
+    s = re.sub(
+        r"https?://[^\s'\"<>]+[?&][^\s'\"<>]*"
+        r"(?:X-Amz-(?:Credential|Signature|Security-Token))[^\s'\"<>]*",
+        "*** PRESIGNED_URL ***",
+        s,
+        flags=re.IGNORECASE,
+    )
+    # Redact AWS query credential fragments if they appear outside a full URL
+    s = re.sub(r"(X-Amz-Signature=)[A-Fa-f0-9]+", r"\g<1>*** REDACTED ***", s)
+    s = re.sub(r"(X-Amz-Security-Token=)[A-Za-z0-9%+/=]+", r"\g<1>*** REDACTED ***", s)
+    s = re.sub(r"(X-Amz-Credential=)[A-Za-z0-9%/]+", r"\g<1>*** REDACTED ***", s)
+
+    s = re.sub(
+        r'("pull_secret"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+
+    s = re.sub(
+        r'("ssh_public_key"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("ssh_authorized_key"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("vsphere_username"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+    s = re.sub(
+        r'("vsphere_password"\s*:\s*")(?:\\.|[^"\\])*"',
+        r'\g<1>*** REDACTED ***"',
+        s,
+    )
+
+    return s
 
 
 def _get_logging_level() -> int:
@@ -181,7 +295,8 @@ def configure_logging() -> logging.Logger:
     target_logger = logging.getLogger(logger_name)
 
     # Configure third-party loggers
-    logging.getLogger("requests").setLevel(logging.ERROR)
+    requests_logger = logging.getLogger("requests")
+    requests_logger.setLevel(logging.ERROR)
     urllib3_logger = logging.getLogger("urllib3")
 
     # Reset handlers to prevent duplicates on reconfiguration
@@ -195,6 +310,11 @@ def configure_logging() -> logging.Logger:
     # Set levels
     urllib3_logger.setLevel(logging.ERROR)
     target_logger.setLevel(_get_logging_level())
+
+    # Keep sensitive records inside handlers that use SensitiveFormatter.
+    target_logger.propagate = False
+    urllib3_logger.propagate = False
+    requests_logger.propagate = False
 
     # Optional file logging
     if settings.LOG_TO_FILE:

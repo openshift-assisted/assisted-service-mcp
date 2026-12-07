@@ -10,6 +10,8 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import cluster_tools
+from assisted_service_mcp.src.tools.response_formatting import format_cluster_summary
+from tests.create_objects_helpers import create_test_cluster
 from tests.tool_test_helpers import (
     TEST_TOKEN,
     invoke_with_client,
@@ -38,12 +40,15 @@ async def _invoke(
 
 
 @pytest.mark.asyncio
-async def test_set_cluster_vips_returns_updated_cluster_text() -> None:
-    client = update_cluster_client("VIPS-UPDATED")
+async def test_set_cluster_vips_returns_allowlisted_cluster_summary() -> None:
+    cluster = create_test_cluster(cluster_id=CLUSTER_ID)
+    cluster.ssh_public_key = "ssh-rsa AAAA should-not-appear"
+    client = update_cluster_client(cluster)
 
     result, inventory_client = await _invoke(client)
 
-    assert result == "VIPS-UPDATED"
+    assert result == format_cluster_summary(cluster)
+    assert "should-not-appear" not in result
     inventory_client.assert_called_once_with(TEST_TOKEN)
     client.update_cluster.assert_awaited_once_with(
         CLUSTER_ID, api_vip=API_VIP, ingress_vip=INGRESS_VIP
