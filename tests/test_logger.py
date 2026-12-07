@@ -261,6 +261,15 @@ def test_ssh_algorithm_diagnostic_is_preserved() -> None:
     assert redact_sensitive_data(original) == original
 
 
+def test_redact_lowercase_malformed_ssh_key_in_validation_message() -> None:
+    original = "Invalid SSH key ssh-rsa invalid user@example.com"
+    redacted = redact_sensitive_data(original)
+
+    assert redacted == "Invalid SSH key ssh-rsa *** SSH_KEY ***"
+    assert "user@example.com" not in redacted
+    assert " invalid " not in redacted
+
+
 def test_redact_ssh_key_does_not_swallow_following_bearer_token() -> None:
     original = "Invalid SSH key ssh-rsa AAAA\nBearer SECRET-TOKEN"
     redacted = redact_sensitive_data(original)

@@ -64,6 +64,8 @@ _SSH_KEY_TYPE = (
 _SSH_KEY_BLOB = (
     r"(?=[A-Za-z0-9+/=-]{4,})(?=[A-Za-z0-9+/=-]*[A-Z0-9+/=])[A-Za-z0-9+/=-]+"
 )
+# One free-text token after a key type: blob or comment, not a new line.
+_SSH_FREE_TEXT_TOKEN = r"[^\s,}\]]+"
 
 
 def _load_json_container(text: str) -> Any | None:
@@ -160,11 +162,21 @@ def redact_sensitive_data(s: str) -> str:
         s,
         flags=re.IGNORECASE,
     )
-    # Redact SSH key material in free text. Horizontal whitespace only, so a
-    # key cannot swallow a Bearer token on the next line. Algorithm-only
-    # phrases such as "ssh-rsa is not supported" do not match _SSH_KEY_BLOB.
+    # Validation messages can echo a malformed lowercase blob and a comment.
+    # Those are not key-shaped, so the general blob rule would leave them.
+    # "ssh-rsa is not supported" has no "Invalid SSH key" prefix and stays put.
     s = re.sub(
-        rf"\b({_SSH_KEY_TYPE})[ \t]+{_SSH_KEY_BLOB}(?:[ \t]+[^\s,}}\]]+)?",
+        rf"((?i:invalid[ \t]+ssh[ \t]+key)[ \t]+)"
+        rf"({_SSH_KEY_TYPE})[ \t]+{_SSH_FREE_TEXT_TOKEN}"
+        rf"(?:[ \t]+{_SSH_FREE_TEXT_TOKEN})?",
+        r"\1\2 *** SSH_KEY ***",
+        s,
+    )
+    # Redact SSH key material in other free text. Horizontal whitespace only,
+    # so a key cannot swallow a Bearer token on the next line.
+    s = re.sub(
+        rf"\b({_SSH_KEY_TYPE})[ \t]+{_SSH_KEY_BLOB}"
+        rf"(?:[ \t]+{_SSH_FREE_TEXT_TOKEN})?",
         r"\1 *** SSH_KEY ***",
         s,
     )
