@@ -256,6 +256,20 @@ def test_redact_free_text_ssh_key() -> None:
     assert "user@example.com" not in redacted
 
 
+def test_ssh_algorithm_diagnostic_is_preserved() -> None:
+    original = "ssh-rsa is not supported"
+    assert redact_sensitive_data(original) == original
+
+
+def test_redact_ssh_key_does_not_swallow_following_bearer_token() -> None:
+    original = "Invalid SSH key ssh-rsa AAAA\nBearer SECRET-TOKEN"
+    redacted = redact_sensitive_data(original)
+
+    assert redacted == "Invalid SSH key ssh-rsa *** SSH_KEY ***\nBearer *** TOKEN ***"
+    assert "AAAA" not in redacted
+    assert "SECRET-TOKEN" not in redacted
+
+
 def test_redact_object_style_ssh_authorized_key() -> None:
     original = "ssh_authorized_key='ssh-rsa AAAA'"
     redacted = filter_text(original)

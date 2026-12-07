@@ -59,6 +59,11 @@ _SSH_KEY_TYPE = (
     r"|ecdsa-sha2-nistp(?:256|384|521)"
     r"|sk-(?:ssh-ed25519@openssh\.com|ecdsa-sha2-nistp256@openssh\.com))"
 )
+# Key blob, not an ordinary word. Requires 4+ base64-like characters and at
+# least one uppercase letter, digit, or base64 symbol so "is" / "not" stay put.
+_SSH_KEY_BLOB = (
+    r"(?=[A-Za-z0-9+/=-]{4,})(?=[A-Za-z0-9+/=-]*[A-Z0-9+/=])[A-Za-z0-9+/=-]+"
+)
 
 
 def _load_json_container(text: str) -> Any | None:
@@ -141,26 +146,27 @@ def redact_sensitive_data(s: str) -> str:
     s = _redact_value(s, "vsphere_username", "*** VSPHERE_USER ***")
     s = _redact_value(s, "vsphere_password", "*** VSPHERE_PASSWORD ***")
 
-    # Redact SSH key material that appears in free-text validation messages.
-    s = re.sub(
-        rf"\b({_SSH_KEY_TYPE})\s+[^\s,}}\]]+(?:\s+[^\s,}}\]]+)?",
-        r"\1 *** SSH_KEY ***",
-        s,
-    )
-
-    # Redact Authorization: Bearer tokens (including base64url chars: +, /, =)
+    # Redact bearer tokens before SSH matching. The SSH comment would otherwise
+    # consume a following "Bearer" prefix and leave the token in place.
     s = re.sub(
         r"(['\"]?Authorization['\"]?\s*:\s*['\"]?Bearer\s+)[A-Za-z0-9._\-+/~=]+",
         r"\g<1>*** TOKEN ***",
         s,
         flags=re.IGNORECASE,
     )
-    # Redact bare Bearer tokens without Authorization header
     s = re.sub(
         r"(Bearer\s+)[A-Za-z0-9._\-+/~=]+",
         r"\g<1>*** TOKEN ***",
         s,
         flags=re.IGNORECASE,
+    )
+    # Redact SSH key material in free text. Horizontal whitespace only, so a
+    # key cannot swallow a Bearer token on the next line. Algorithm-only
+    # phrases such as "ssh-rsa is not supported" do not match _SSH_KEY_BLOB.
+    s = re.sub(
+        rf"\b({_SSH_KEY_TYPE})[ \t]+{_SSH_KEY_BLOB}(?:[ \t]+[^\s,}}\]]+)?",
+        r"\1 *** SSH_KEY ***",
+        s,
     )
     # Replace whole AWS-signed URLs first (they are capability tokens).
     s = re.sub(
