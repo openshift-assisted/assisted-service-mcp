@@ -15,7 +15,7 @@ metadata:
     appstudio.openshift.io/component: assisted-service-mcp-saas-main
     pipelines.appstudio.openshift.io/type: build
   name: assisted-service-mcp-saas-main-on-pull-request
-  namespace: assisted-installer-tenant
+  namespace: ai5-marketplace-tenant
 spec:
   params:
   - name: git-url
@@ -23,7 +23,7 @@ spec:
   - name: revision
     value: '{{revision}}'
   - name: output-image
-    value: quay.io/redhat-user-workloads/assisted-installer-tenant/assisted-service-mcp-saas-main/assisted-service-mcp-saas-main:on-pr-{{revision}}
+    value: quay.io/redhat-user-workloads/ai5-marketplace-tenant/assisted-service-mcp-saas-main/assisted-service-mcp-saas-main:on-pr-{{revision}}
   - name: image-expires-after
     value: 5d
   - name: dockerfile

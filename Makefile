@@ -1,4 +1,4 @@
-IMAGE_NAME ?= quay.io/carbonin/assisted-service-mcp
+IMAGE_NAME ?= quay.io/ecosystem-appeng/assisted-service-mcp
 TAG ?= latest
 
 .PHONY: build
