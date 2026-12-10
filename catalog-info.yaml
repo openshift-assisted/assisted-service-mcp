@@ -1,0 +1,129 @@
+apiVersion: mcp/v1beta1
+kind: MCPServer
+metadata:
+  namespace: ai5-marketplace
+  name: assisted-installer
+  title: OpenShift Assisted Installer MCP Server
+  description: >
+    Red Hat Assisted Installer MCP server for OpenShift cluster lifecycle
+    management. Supports self-managed clusters (OCP, SNO) via the
+    Assisted Installer API. Handles creation, configuration, installation,
+    and credential retrieval. It does not handle OCM-managed services such
+    as ROSA, ARO, or OSD.
+  labels:
+    distribution: external
+  annotations:
+    github.com/project-slug: openshift-assisted/assisted-service-mcp
+    feedback/type: JIRA
+    jira/project-key: APPENG
+    feedback/host: https://redhat.atlassian.net
+  tags:
+    - openshift
+    - assisted-installer
+    - cluster-management
+    - mcp-server
+  links:
+    - url: https://github.com/openshift-assisted/assisted-service-mcp
+      title: Upstream Repository
+      icon: github
+    - url: https://github.com/openshift-assisted/assisted-service-mcp/blob/master/README.md
+      title: README
+      type: documentation
+    - url: https://github.com/openshift-assisted/assisted-service-mcp/blob/master/doc/example_prompts.md
+      title: Example prompts
+      type: documentation
+    - url: https://cloud.redhat.com/openshift/token
+      title: OpenShift offline token
+      type: docs
+    - url: https://github.com/openshift-assisted/assisted-service-mcp/issues
+      title: Report an issue
+      type: issue-tracker
+spec:
+  type: local
+  lifecycle: beta
+  owner: group:redhat/ai5-marketplace
+  system: default/agentic-plugins
+  auth:
+    type: bearer
+  primitives:
+    - type: tool
+      name: list_versions
+      description: List available OpenShift versions for installation.
+    - type: tool
+      name: create_cluster
+      description: Create a new OpenShift cluster definition and infrastructure environment.
+    - type: tool
+      name: cluster_info
+      description: Get comprehensive information about a specific cluster.
+    - type: tool
+      name: cluster_events
+      description: Get chronological events for cluster installation progress and diagnostics.
+    - type: tool
+      name: cluster_iso_download_url
+      description: Get ISO download URL for cluster boot images.
+    - type: tool
+      name: install_cluster
+      description: Start the OpenShift installation process for a prepared cluster.
+    - type: tool
+      name: cluster_credentials_download_url
+      description: Get presigned download URL for cluster credentials after installation.
+    - type: tool
+      name: cluster_logs_download_url
+      description: Get the logs URL for a cluster.
+    - type: tool
+      name: list_clusters
+      description: List all clusters for the current user.
+    - type: tool
+      name: set_cluster_platform
+      description: Set or update the infrastructure platform type for a cluster.
+    - type: tool
+      name: set_cluster_ssh_key
+      description: Set or update the SSH public key for a cluster.
+    - type: tool
+      name: set_cluster_vips
+      description: Configure virtual IP addresses for cluster API and ingress traffic.
+    - type: tool
+      name: set_host_role
+      description: Assign a specific role to a discovered host in the cluster.
+    - type: tool
+      name: host_events
+      description: Get events specific to a particular host for diagnostics.
+    - type: tool
+      name: list_operator_bundles
+      description: List available operator bundles that can be added to clusters.
+    - type: tool
+      name: add_operator_bundle_to_cluster
+      description: Add an operator bundle to be automatically installed with the cluster.
+    - type: tool
+      name: list_static_network_config
+      description: List all static network configurations for cluster hosts.
+    - type: tool
+      name: generate_nmstate_yaml
+      description: Generate an initial NMState YAML for static network configuration.
+    - type: tool
+      name: validate_nmstate_yaml
+      description: Validate an NMState YAML document before applying to hosts.
+    - type: tool
+      name: alter_static_network_config_nmstate_for_host
+      description: Add, replace, or delete static network configuration for a host.
+  packages:
+    - type: container
+      registry_name: quay.io
+      name: ecosystem-appeng/assisted-service-mcp
+      version: sha256:e3e84602c6ef2882dc0737e7ad0fafd16d39887dce9f4fb399c470b11158f486
+      environment_variables:
+        - name: OFFLINE_TOKEN
+          description: Red Hat offline token for API authentication
+        - name: TRANSPORT
+          description: MCP transport. Use streamable-http (recommended) or sse (legacy).
+        - name: INVENTORY_URL
+          description: Assisted Service API base URL, for example https://api.openshift.com.
+        - name: ENABLE_TROUBLESHOOTING_TOOLS
+          description: Set to 1 to enable the optional analyze_cluster_logs tool. Defaults to 0.
+  remotes: []
+  dependsOn:
+    - system:default/agentic-plugins
+  dependencyOf:
+    - airesource:ai5-marketplace/cluster-creator
+    - airesource:ai5-marketplace/cluster-inventory
+    - airesource:ai5-marketplace/ocp-admin
