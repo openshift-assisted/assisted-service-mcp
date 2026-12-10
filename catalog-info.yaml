@@ -14,7 +14,6 @@ metadata:
     distribution: external
   annotations:
     github.com/project-slug: openshift-assisted/assisted-service-mcp
-    backstage.io/source-location: url:https://github.com/openshift-assisted/assisted-service-mcp/blob/master/catalog-info.yaml
     feedback/type: JIRA
     jira/project-key: APPENG
     feedback/host: https://redhat.atlassian.net
