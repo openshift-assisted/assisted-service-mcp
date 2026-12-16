@@ -11,6 +11,7 @@ import pytest
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import cluster_tools
 from assisted_service_mcp.src.tools.cluster_tools import _validate_ssh_key
+from assisted_service_mcp.src.tools.response_formatting import format_cluster_summary
 from tests.create_objects_helpers import create_test_cluster
 from tests.tool_test_helpers import TEST_TOKEN, patch_inventory_client, test_token
 
@@ -56,10 +57,13 @@ async def _invoke(
 async def test_set_cluster_ssh_key_updates_cluster_and_infra_env() -> None:
     client = _client()
     cluster = client.update_cluster.return_value
+    cluster.ssh_public_key = VALID_SSH_KEY
 
     result, inventory_client, infra_env_lookup = await _invoke(client, VALID_SSH_KEY)
 
-    assert result == cluster.to_str()
+    assert result == format_cluster_summary(cluster)
+    assert VALID_SSH_KEY not in result
+    assert "ssh_public_key_set': True" in result
     inventory_client.assert_called_once_with(TEST_TOKEN)
     infra_env_lookup.assert_awaited_once_with(client, CLUSTER_ID)
     client.update_cluster.assert_awaited_once_with(
@@ -103,6 +107,7 @@ async def test_set_cluster_ssh_key_validation_failure_skips_api() -> None:
 async def test_set_cluster_ssh_key_missing_infra_env_returns_partial_update() -> None:
     client = _client()
     cluster = client.update_cluster.return_value
+    cluster.ssh_public_key = SHORT_VALID_SSH_KEY
 
     result, _inventory_client, _infra_env_lookup = await _invoke(
         client,
@@ -112,8 +117,9 @@ async def test_set_cluster_ssh_key_missing_infra_env_returns_partial_update() ->
 
     assert result == (
         "Cluster key updated, but failed to get InfraEnv ID: "
-        f"No InfraEnv found for cluster cid. New cluster: {cluster.to_str()}"
+        f"No InfraEnv found for cluster cid. New cluster: {format_cluster_summary(cluster)}"
     )
+    assert SHORT_VALID_SSH_KEY not in result
     client.update_cluster.assert_awaited_once()
     client.update_infra_env.assert_not_called()
 
@@ -125,6 +131,7 @@ async def test_set_cluster_ssh_key_infra_env_update_failure_returns_partial_upda
     client = _client()
     client.update_infra_env.side_effect = AssistedServiceAPIError("Update failed")
     cluster = client.update_cluster.return_value
+    cluster.ssh_public_key = SHORT_VALID_SSH_KEY
 
     result, _inventory_client, _infra_env_lookup = await _invoke(
         client, SHORT_VALID_SSH_KEY
@@ -132,8 +139,9 @@ async def test_set_cluster_ssh_key_infra_env_update_failure_returns_partial_upda
 
     assert result == (
         "Cluster key updated, but boot image key update failed. "
-        f"New cluster: {cluster.to_str()}"
+        f"New cluster: {format_cluster_summary(cluster)}"
     )
+    assert SHORT_VALID_SSH_KEY not in result
     client.update_cluster.assert_awaited_once_with(
         CLUSTER_ID, ssh_public_key=SHORT_VALID_SSH_KEY
     )

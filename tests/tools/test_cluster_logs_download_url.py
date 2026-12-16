@@ -11,11 +11,19 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import download_tools
-from tests.tool_test_helpers import TEST_TOKEN, invoke_with_client, test_token
+from tests.tool_test_helpers import (
+    TEST_TOKEN,
+    capture_app_logs,
+    invoke_with_client,
+    test_token,
+)
 
 DOWNLOAD_TOOLS_CLIENT = "assisted_service_mcp.src.tools.download_tools.InventoryClient"
 CLUSTER_ID = "cid"
-LOGS_URL = "https://u/cluster-logs"
+LOGS_URL = (
+    "https://s3.example/logs?X-Amz-Credential=AKIA&X-Amz-Signature=logs123"
+    "&X-Amz-Security-Token=tok"
+)
 
 
 def _client(logs_url: str | None) -> Mock:
@@ -33,12 +41,18 @@ async def _invoke(client: Mock) -> tuple[str, Mock]:
 
 
 @pytest.mark.asyncio
-async def test_cluster_logs_download_url_returns_url() -> None:
+async def test_cluster_logs_download_url_returns_url(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     client = _client(LOGS_URL)
 
-    result, inventory_client = await _invoke(client)
+    with capture_app_logs(caplog):
+        result, inventory_client = await _invoke(client)
 
     assert json.loads(result) == {"url": LOGS_URL}
+    assert "download-log-capture-sentinel" in caplog.text
+    assert LOGS_URL not in caplog.text
+    assert "X-Amz-Signature=logs123" not in caplog.text
     inventory_client.assert_called_once_with(TEST_TOKEN)
     client.get_presigned_cluster_logs_url.assert_awaited_once_with(CLUSTER_ID)
 

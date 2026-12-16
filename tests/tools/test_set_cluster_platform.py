@@ -11,6 +11,7 @@ import pytest
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.service_client.helpers import Helpers
 from assisted_service_mcp.src.tools import cluster_tools
+from assisted_service_mcp.src.tools.response_formatting import format_cluster_summary
 from tests.tool_test_helpers import (
     TEST_TOKEN,
     invoke_with_client,
@@ -37,12 +38,13 @@ async def _invoke(
 
 
 @pytest.mark.asyncio
-async def test_set_cluster_platform_returns_updated_cluster_text() -> None:
+async def test_set_cluster_platform_returns_allowlisted_cluster_summary() -> None:
     client = update_cluster_client()
+    cluster = client.update_cluster.return_value
 
     result, inventory_client = await _invoke(client)
 
-    assert result == "UPDATED"
+    assert result == format_cluster_summary(cluster)
     inventory_client.assert_called_once_with(TEST_TOKEN)
     client.update_cluster.assert_awaited_once_with(CLUSTER_ID, platform=PLATFORM)
 

@@ -12,17 +12,21 @@ import pytest
 
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import download_tools
-from tests.tool_test_helpers import TEST_TOKEN, invoke_with_client, test_token
+from tests.tool_test_helpers import (
+    TEST_TOKEN,
+    FakePresignedUrl,
+    capture_app_logs,
+    invoke_with_client,
+    test_token,
+)
 
 DOWNLOAD_TOOLS_CLIENT = "assisted_service_mcp.src.tools.download_tools.InventoryClient"
 CLUSTER_ID = "cid"
 NO_URLS = "No ISO download URLs found for this cluster."
-
-
-class _PresignedUrl:
-    def __init__(self, url: str | None, expires_at: datetime | None) -> None:
-        self.url = url
-        self.expires_at = expires_at
+PRESIGNED_ISO_URL = (
+    "https://s3.example/iso?X-Amz-Credential=AKIA&X-Amz-Signature=abc123"
+    "&X-Amz-Security-Token=tok"
+)
 
 
 def _client(
@@ -44,18 +48,24 @@ async def _invoke(client: Mock) -> tuple[str, Mock]:
 
 
 @pytest.mark.asyncio
-async def test_cluster_iso_download_url_includes_expiration() -> None:
+async def test_cluster_iso_download_url_includes_expiration(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     expires_at = datetime.fromisoformat("2025-01-01T00:00:00+00:00")
     client = _client(
         [{"id": "ie1"}],
-        [_PresignedUrl("https://u/iso", expires_at)],
+        [FakePresignedUrl(PRESIGNED_ISO_URL, expires_at)],
     )
 
-    result, inventory_client = await _invoke(client)
+    with capture_app_logs(caplog):
+        result, inventory_client = await _invoke(client)
 
     assert json.loads(result) == [
-        {"url": "https://u/iso", "expires_at": "2025-01-01T00:00:00Z"}
+        {"url": PRESIGNED_ISO_URL, "expires_at": "2025-01-01T00:00:00Z"}
     ]
+    assert "download-log-capture-sentinel" in caplog.text
+    assert PRESIGNED_ISO_URL not in caplog.text
+    assert "X-Amz-Signature=abc123" not in caplog.text
     inventory_client.assert_called_once_with(TEST_TOKEN)
     client.list_infra_envs.assert_awaited_once_with(CLUSTER_ID)
     client.get_infra_env_download_url.assert_awaited_once_with("ie1")
@@ -66,8 +76,8 @@ async def test_cluster_iso_download_url_omits_zero_expiration() -> None:
     client = _client(
         [{"id": "ie1"}, {"id": "ie2"}],
         [
-            _PresignedUrl("https://u/iso1", datetime(1, 1, 1, tzinfo=UTC)),
-            _PresignedUrl(
+            FakePresignedUrl("https://u/iso1", datetime(1, 1, 1, tzinfo=UTC)),
+            FakePresignedUrl(
                 "https://u/iso2",
                 datetime.fromisoformat("2025-01-15T12:00:00+00:00"),
             ),
@@ -113,7 +123,7 @@ async def test_cluster_iso_download_url_skips_failed_infra_env() -> None:
         [{"id": "ie1"}, {"id": "ie2"}],
         [
             AssistedServiceAPIError("iso failed"),
-            _PresignedUrl("https://u/iso2", None),
+            FakePresignedUrl("https://u/iso2", None),
         ],
     )
 
@@ -130,7 +140,7 @@ async def test_cluster_iso_download_url_skips_failed_infra_env() -> None:
 async def test_cluster_iso_download_url_missing_url_returns_message() -> None:
     client = _client(
         [{"id": "ie1"}],
-        [_PresignedUrl(None, None)],
+        [FakePresignedUrl(None, None)],
     )
 
     result, _inventory_client = await _invoke(client)
@@ -142,7 +152,7 @@ async def test_cluster_iso_download_url_missing_url_returns_message() -> None:
 async def test_cluster_iso_download_url_missing_infra_env_id_uses_unknown() -> None:
     client = _client(
         [{}],
-        [_PresignedUrl("https://u/iso", None)],
+        [FakePresignedUrl("https://u/iso", None)],
     )
 
     result, _inventory_client = await _invoke(client)

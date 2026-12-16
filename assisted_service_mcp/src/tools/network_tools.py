@@ -11,6 +11,11 @@ from pydantic import Field
 from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
+from assisted_service_mcp.src.tools.response_formatting import (
+    REDACTION_MARKER,
+    format_infra_env_summary,
+    redact_static_network_config,
+)
 from assisted_service_mcp.src.tools.shared_helpers import _get_cluster_infra_env_id
 from assisted_service_mcp.src.utils.static_network import (
     NMStateTemplateParams,
@@ -108,6 +113,7 @@ async def alter_static_network_config_nmstate_for_host(
     Manages static network configurations for cluster hosts. To add a new host config, use
     index=None and provide YAML. To update an existing host config, provide the index and
     new YAML. To remove a host config, provide the index and set YAML=None.
+    Masked credentials from list_static_network_config cannot be submitted.
 
     Examples:
         - alter_static_network_config_nmstate_for_host("cluster-uuid", None, "interfaces:\\n- name: eth0...")  # Add new host config
@@ -120,8 +126,15 @@ async def alter_static_network_config_nmstate_for_host(
         - Know which host corresponds to which index (first boot = index 0, second = 1, etc.)
 
     Returns:
-        str: Updated infrastructure environment with new static network config.
+        str: Allowlisted InfraEnv summary, including static_network_config.
+            The download URL and SSH key value are omitted.
     """
+    if new_nmstate_yaml is not None and REDACTION_MARKER in new_nmstate_yaml:
+        raise ValueError(
+            "Cannot apply YAML with redacted values. Restore the original "
+            "credentials from a secure source before applying the configuration."
+        )
+
     client = InventoryClient(get_access_token_func())
     infra_env_id = await _get_cluster_infra_env_id(client, cluster_id)
     infra_env = await client.get_infra_env(infra_env_id)
@@ -146,7 +159,7 @@ async def alter_static_network_config_nmstate_for_host(
     result = await client.update_infra_env(
         infra_env_id, static_network_config=static_network_config
     )
-    return result.to_str()
+    return format_infra_env_summary(result)
 
 
 @track_tool_usage()
@@ -169,8 +182,7 @@ async def list_static_network_config(
 
     Returns:
         str: JSON-encoded array of static network configs, or an error message.
-            The Assisted Installer API stores this field as a JSON string; that
-            value is returned as-is. A missing value returns ``[]``.
+            Credentials are masked. A missing value returns ``[]``.
     """
     client = InventoryClient(get_access_token_func())
     infra_envs = await client.list_infra_envs(cluster_id)
@@ -182,7 +194,12 @@ async def list_static_network_config(
         )
         return "ERROR: this cluster doesn't have exactly 1 infra env, cannot manage static network config"
 
-    config = infra_envs[0].get("static_network_config") or []
+    raw = infra_envs[0].get("static_network_config")
+    if raw is None or raw == "":
+        return "[]"
+    config = redact_static_network_config(raw)
+    if config is None:
+        return "ERROR: cannot safely display invalid static network configuration"
     # The API types this field as a JSON string. Do not json.dumps a string again.
     if isinstance(config, str):
         return config

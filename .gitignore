@@ -27,3 +27,6 @@ assisted-service-mcp.log
 # Local editor and agent config (may contain tokens)
 .cursor/
 .codex/
+
+# Node.js modules
+node_modules/

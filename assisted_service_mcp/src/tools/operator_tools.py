@@ -9,6 +9,7 @@ from pydantic import Field
 from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.metrics import track_tool_usage
 from assisted_service_mcp.src.service_client.assisted_service_api import InventoryClient
+from assisted_service_mcp.src.tools.response_formatting import format_cluster_summary
 
 
 @track_tool_usage()
@@ -60,8 +61,8 @@ async def add_operator_bundle_to_cluster(
         - Bundle name from list_operator_bundles
 
     Returns:
-        str: A formatted string containing the updated cluster configuration
-            showing the newly added operator bundle.
+        str: Allowlisted cluster summary, including operator_bundles.
+            SSH keys and download URLs are omitted.
     """
     log.info("Adding operator bundle '%s' to cluster %s", bundle_name, cluster_id)
     client = InventoryClient(get_access_token_func())
@@ -72,7 +73,7 @@ async def add_operator_bundle_to_cluster(
             bundle_name,
             cluster_id,
         )
-        return result.to_str()
+        return format_cluster_summary(result)
     except Exception as e:
         log.error(
             "Failed to add operator bundle '%s' to cluster %s: %s",
