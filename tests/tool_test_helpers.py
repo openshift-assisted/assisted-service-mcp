@@ -1,12 +1,15 @@
 """Shared setup helpers for MCP tool unit tests that mock InventoryClient."""
 
+import logging
 from collections.abc import Awaitable, Iterator
 from contextlib import contextmanager
 from datetime import datetime
 from unittest.mock import AsyncMock, Mock, patch
 
+import pytest
 from assisted_service_client import models
 
+from assisted_service_mcp.src.logger import log
 from tests.create_objects_helpers import create_test_cluster
 
 TEST_TOKEN = "test-access-token"
@@ -18,6 +21,23 @@ class FakePresignedUrl:
     def __init__(self, url: str | None, expires_at: datetime | None) -> None:
         self.url = url
         self.expires_at = expires_at
+
+
+@contextmanager
+def capture_app_logs(caplog: pytest.LogCaptureFixture) -> Iterator[None]:
+    """Capture the application logger, including when it does not propagate.
+
+    Logs a sentinel so later assertions that a secret is absent are based on
+    records this handler actually received.
+    """
+    app_logger = logging.getLogger(log.name)
+    app_logger.addHandler(caplog.handler)
+    try:
+        with caplog.at_level(logging.INFO, logger=log.name):
+            app_logger.info("download-log-capture-sentinel")
+            yield
+    finally:
+        app_logger.removeHandler(caplog.handler)
 
 
 def test_token() -> str:

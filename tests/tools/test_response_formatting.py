@@ -1,5 +1,9 @@
 """Unit tests for allowlisted MCP tool response formatting."""
 
+import ast
+import json
+
+import pytest
 from assisted_service_client import models
 
 from assisted_service_mcp.src.tools.response_formatting import (
@@ -132,3 +136,87 @@ def test_format_infra_env_summary_omits_download_url_and_ssh_key() -> None:
     assert DOWNLOAD_URL not in result
     assert "roni" not in result
     assert "redhat.com" not in result
+
+
+def test_format_infra_env_summary_redacts_network_yaml_credentials() -> None:
+    network_yaml = (
+        "interfaces:\n"
+        "- name: eth0\n"
+        "  type: ethernet\n"
+        "  ipv4:\n"
+        "    address:\n"
+        "    - ip: 192.0.2.10\n"
+        "  802-1x:\n"
+        "    identity: alice\n"
+        "    private-key-password: SECRET-PASS\n"
+    )
+    config = json.dumps(
+        [
+            {
+                "mac_interface_map": [
+                    {"logical_nic_name": "eth0", "mac_address": "00:11:22:33:44:55"}
+                ],
+                "network_yaml": network_yaml,
+            }
+        ]
+    )
+    infra_env = create_test_infra_env(infra_env_id="ie-1", cluster_id="cid")
+    infra_env.static_network_config = config
+
+    result = format_infra_env_summary(infra_env)
+
+    assert infra_env.static_network_config == config
+    assert "SECRET-PASS" not in result
+    assert "eth0" in result
+    assert "alice" in result
+    assert "192.0.2.10" in result
+    assert "00:11:22:33:44:55" in result
+
+
+def test_network_redaction_preserves_unrelated_yaml_verbatim() -> None:
+    network = (
+        "interfaces:\n"
+        "- name: on  # uplink\n"
+        "  802-1x: {identity: 0123, 'private-key-password': SECRET-PASS}\n"
+        "  password: |\n"
+        "    MULTILINE\n"
+        "    SECRET\n"
+        "  state: up\n"
+    )
+    config = json.dumps([{"network_yaml": network}])
+    result = format_infra_env_summary({"static_network_config": config})
+    rendered = json.loads(ast.literal_eval(result)["static_network_config"])
+    assert rendered[0]["network_yaml"] == network.replace(
+        "SECRET-PASS", "'*** REDACTED ***'"
+    ).replace("|\n    MULTILINE\n    SECRET", "'*** REDACTED ***'")
+
+
+@pytest.mark.parametrize(
+    "network",
+    [
+        "interfaces: [{802-1x: {private-key-password: SECRET}}]\nbroken: [",
+        "password: |\n  SECRET\nbroken: [",
+        "interfaces: []\n---\npassword: SECRET",
+        "identity: &shared SECRET\npassword: *shared",
+    ],
+)
+def test_unsafe_network_yaml_is_withheld_only_for_affected_host(network: str) -> None:
+    config = [{"network_yaml": network}, {"network_yaml": "interfaces: []\n"}]
+    result = format_infra_env_summary({"static_network_config": config})
+    assert "SECRET" not in result
+    assert ast.literal_eval(result)["static_network_config"] == [
+        {"network_yaml": "*** REDACTED ***"},
+        {"network_yaml": "interfaces: []\n"},
+    ]
+    assert config[0]["network_yaml"] == network
+
+
+@pytest.mark.parametrize(
+    "config",
+    ['[{"network_yaml": "password: SECRET"}', {"network_yaml": "password: SECRET"}],
+)
+def test_infra_env_summary_withholds_invalid_network_config(config: object) -> None:
+    result = format_infra_env_summary({"id": "ie-1", "static_network_config": config})
+    assert "ie-1" in result
+    assert "SECRET" not in result
+    assert "static_network_config" not in result

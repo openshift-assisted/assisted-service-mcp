@@ -7,14 +7,24 @@ tool specifically needs them. These helpers pick safe, tool-relevant fields.
 
 from __future__ import annotations
 
+import json
 import pprint
 from collections.abc import Iterable, Mapping
 from typing import Any
+
+import yaml
 
 from assisted_service_mcp.src.logger import (
     redact_sensitive_data,
     redact_sensitive_object,
 )
+
+# Credential fields that nmstate may embed in network_yaml. Redacted only on
+# the copy rendered to the client.
+_NMSTATE_SECRET_KEYS = frozenset(
+    {"private-key-password", "private-key", "password", "psk"}
+)
+REDACTION_MARKER = "*** REDACTED ***"
 
 # Cluster fields useful across mutate/read tools. Intentionally omits:
 # ssh_public_key, user_name, email_domain, http(s)_proxy, image_info (may embed
@@ -137,10 +147,95 @@ def format_host_summary(host: Any) -> str:
     return _format_payload(data)
 
 
+def _credential_nodes(root: yaml.Node) -> set[yaml.Node] | None:
+    """Find credential scalars, or return None for ambiguous structures."""
+    # Composition resolves aliases to shared nodes. Avoid expanding cycles or
+    # editing an anchor that another field relies on.
+    pending: list[yaml.Node] = [root]
+    seen: set[yaml.Node] = set()
+    secrets: set[yaml.Node] = set()
+    shared: set[yaml.Node] = set()
+    while pending:
+        node = pending.pop()
+        if node in seen:
+            shared.add(node)
+            continue
+        seen.add(node)
+        if isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+        elif isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                if not isinstance(key, yaml.ScalarNode):
+                    return None
+                if key.value.lower() in _NMSTATE_SECRET_KEYS:
+                    if not isinstance(value, yaml.ScalarNode):
+                        return None
+                    secrets.add(value)
+                pending.extend((key, value))
+
+    return None if shared & secrets else secrets
+
+
+def _redact_network_yaml(network_yaml: str) -> str:
+    """Mask credential spans without reinterpreting or rewriting other YAML."""
+    try:
+        root = yaml.compose(network_yaml, Loader=yaml.SafeLoader)
+    except (yaml.YAMLError, RecursionError):
+        return REDACTION_MARKER
+    if root is None:
+        return network_yaml
+    if not isinstance(root, (yaml.MappingNode, yaml.SequenceNode)):
+        return REDACTION_MARKER
+
+    secrets = _credential_nodes(root)
+    if secrets is None:
+        return REDACTION_MARKER
+    parts: list[str] = []
+    cursor = 0
+    for secret in sorted(secrets, key=lambda item: item.start_mark.index):
+        start, end = secret.start_mark.index, secret.end_mark.index
+        # Block scalar spans include the line break before the next field.
+        end = start + len(network_yaml[start:end].rstrip("\r\n"))
+        if start != end:
+            parts.extend((network_yaml[cursor:start], f"'{REDACTION_MARKER}'"))
+            cursor = end
+    parts.append(network_yaml[cursor:])
+    return "".join(parts)
+
+
+def redact_static_network_config(config: Any) -> str | list[Any] | None:
+    """Preserve the API representation, returning None for unsafe host data."""
+    try:
+        hosts = json.loads(config) if isinstance(config, str) else config
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(hosts, list):
+        return None
+
+    # Keep host positions stable. Clients address hosts by their array index.
+    copied = hosts.copy()
+    for index, host in enumerate(hosts):
+        if not isinstance(host, Mapping):
+            return None
+        network = host.get("network_yaml")
+        if not isinstance(network, str):
+            return None
+        redacted = _redact_network_yaml(network)
+        if redacted != network:
+            copied[index] = {**host, "network_yaml": redacted}
+    if isinstance(config, str):
+        return config if copied == hosts else json.dumps(copied)
+    return copied
+
+
 def format_infra_env_summary(infra_env: Any) -> str:
-    """Format an InfraEnv without download URLs or SSH keys."""
+    """Format an InfraEnv without download URLs, SSH keys, or nmstate credentials."""
     model = _model_to_dict(infra_env)
     data = _pick_fields(model, _INFRA_ENV_SUMMARY_FIELDS)
+    if "static_network_config" in data:
+        config = redact_static_network_config(data.pop("static_network_config"))
+        if config is not None:
+            data["static_network_config"] = config
     data["ssh_authorized_key_set"] = bool(model.get("ssh_authorized_key"))
     return _format_payload(data)
 

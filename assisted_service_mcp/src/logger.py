@@ -68,13 +68,15 @@ _SSH_KEY_BLOB = (
 _SSH_FREE_TEXT_TOKEN = r"[^\s,}\]]+"
 
 
-def _load_json_container(text: str) -> Any | None:
-    """Load a JSON object or array, ignoring scalar and invalid JSON text."""
+def _parse_json(text: str) -> tuple[bool, Any]:
+    """Return whether text is JSON and the parsed value.
+
+    ``None`` is a valid JSON value, so parse failure cannot be represented by it.
+    """
     try:
-        parsed = json.loads(text)
+        return True, json.loads(text)
     except (json.JSONDecodeError, TypeError, ValueError):
-        return None
-    return parsed if isinstance(parsed, dict | list) else None
+        return False, None
 
 
 def redact_sensitive_object(value: Any) -> Any:
@@ -101,8 +103,15 @@ def redact_sensitive_data(s: str) -> str:
     Used for log formatting and for sanitizing client-facing API error details
     so sensitive values are not echoed back through MCP tool errors.
     """
-    parsed_json = _load_json_container(s)
-    if parsed_json is not None:
+    parsed_ok, parsed_json = _parse_json(s)
+    if parsed_ok and isinstance(parsed_json, str):
+        redacted_string = redact_sensitive_data(parsed_json)
+        # A JSON string may wrap another JSON document. Redact that text, then
+        # re-encode only when the inner value changed.
+        if redacted_string == parsed_json:
+            return s
+        return json.dumps(redacted_string, ensure_ascii=False)
+    if parsed_ok and isinstance(parsed_json, dict | list):
         redacted = redact_sensitive_object(parsed_json)
         # Leave harmless JSON untouched. Re-serializing every object strips
         # spaces from API error bodies that contain no secrets.

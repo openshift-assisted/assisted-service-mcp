@@ -4,6 +4,7 @@ The Assisted Service client and static-network helpers are mocked. These tests
 call the tool directly and do not start the MCP server.
 """
 
+import json
 from unittest.mock import AsyncMock, Mock, patch
 
 import pytest
@@ -45,6 +46,42 @@ def _client(static_network_config: object) -> Mock:
     client.get_infra_env = AsyncMock(return_value=infra_env)
     client.update_infra_env = AsyncMock(return_value=updated)
     return client
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("index", [None, 0])
+async def test_rejects_resubmitting_masked_network_credentials(
+    index: int | None,
+) -> None:
+    network = (
+        "interfaces:\n- name: eth0\n  mac-address: '00:11:22:33:44:55'\n"
+        "  802-1x:\n    private-key-password: ORIGINAL-MARKER\n"
+    )
+    raw = json.dumps([{"network_yaml": network}])
+    client = _client(raw)
+    client.list_infra_envs = AsyncMock(
+        return_value=[{"id": INFRA_ENV_ID, "static_network_config": raw}]
+    )
+    with patch_inventory_client(NETWORK_TOOLS_CLIENT, client):
+        listed = await network_tools.list_static_network_config(test_token, CLUSTER_ID)
+        edited = json.loads(listed)[0]["network_yaml"].replace("eth0", "eth1")
+        assert "*** REDACTED ***" in edited
+        assert "ORIGINAL-MARKER" not in edited
+        with pytest.raises(ValueError, match="redacted"):
+            await network_tools.alter_static_network_config_nmstate_for_host(
+                test_token, CLUSTER_ID, index, edited
+            )
+        client.update_infra_env.assert_not_awaited()
+
+        restored = network.replace("eth0", "eth1")
+        result = await network_tools.alter_static_network_config_nmstate_for_host(
+            test_token, CLUSTER_ID, index, restored
+        )
+    submitted = client.update_infra_env.await_args.kwargs["static_network_config"]
+    assert submitted[-1]["network_yaml"] == restored
+    if index is None:
+        assert submitted[0]["network_yaml"] == network
+    assert "ORIGINAL-MARKER" not in result
 
 
 @pytest.mark.asyncio

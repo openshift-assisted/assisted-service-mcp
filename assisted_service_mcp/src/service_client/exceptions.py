@@ -5,6 +5,7 @@ This module provides custom exception classes and decorators for sanitizing
 exceptions from the Assisted Service API.
 """
 
+import re
 from collections.abc import Awaitable, Callable
 from functools import wraps
 from typing import ParamSpec, TypeVar
@@ -22,6 +23,12 @@ class AssistedServiceAPIError(Exception):
 P = ParamSpec("P")
 T = TypeVar("T")
 
+# Validation errors can embed partial YAML or JSON-encoded network data.
+# Such fragments cannot reliably be parsed and redacted field by field.
+_NETWORK_ERROR_FIELDS = re.compile(
+    r"static_network_config|network_yaml|private-key|password|psk", re.IGNORECASE
+)
+
 
 def _body_as_text(body: object) -> str:
     """Normalize an API error body to text before redaction."""
@@ -35,11 +42,14 @@ def _client_safe_api_error_message(status: int | None, body: object) -> str:
 
     4xx bodies can be useful for validation feedback, but may echo secrets
     (SSH keys, tokens, etc.). Redact known sensitive patterns before including
-    the body in the client-facing exception message.
+    the body in the client-facing exception message. Omit network and
+    credential details that may contain unstructured secrets.
     """
     error_msg = f"API error: Status {status}"
     if status and 400 <= status <= 499 and body:
-        error_msg += f", Details: {redact_sensitive_data(_body_as_text(body))}"
+        details = _body_as_text(body)
+        if not _NETWORK_ERROR_FIELDS.search(details):
+            error_msg += f", Details: {redact_sensitive_data(details)}"
     return error_msg
 
 
@@ -51,8 +61,7 @@ def sanitize_exceptions(  # noqa: UP047
     Decorate a function to sanitize exceptions from API calls.
 
     The operation name for logging is automatically derived from the function name.
-    For 4xx status codes, the response body is included in the exception message
-    after sensitive-data redaction, so clients get useful details without secrets.
+    For 4xx status codes, include safe validation details when available.
 
     Returns:
         Decorated function that catches and sanitizes exceptions
@@ -64,20 +73,15 @@ def sanitize_exceptions(  # noqa: UP047
         try:
             return await func(*args, **kwargs)
         except ApiException as e:
-            # Log the raw body; SensitiveFormatter redacts known secrets in log output.
+            # Sanitize structured bodies before adding the log message prefix.
+            message = _client_safe_api_error_message(e.status, e.body)
+            log.error("API error during %s: %s", operation_name, message)
+            # FastMCP logs chained tracebacks, including the raw API body.
+            raise AssistedServiceAPIError(message) from None
+        except Exception as e:  # noqa: BLE001 - sanitize all SDK errors
             log.error(
-                "API error during %s: Status: %s, Reason: %s, Body: %s",
-                operation_name,
-                e.status,
-                e.reason,
-                e.body,
+                "Unexpected error during %s: %s", operation_name, type(e).__name__
             )
-
-            raise AssistedServiceAPIError(
-                _client_safe_api_error_message(e.status, e.body)
-            ) from e
-        except Exception as e:
-            log.error("Unexpected error during %s: %s", operation_name, str(e))
-            raise AssistedServiceAPIError("An internal error occurred") from e
+            raise AssistedServiceAPIError("An internal error occurred") from None
 
     return wrapper

@@ -228,6 +228,22 @@ def test_redact_json_without_secrets_keeps_original_text() -> None:
     assert redact_sensitive_data(original) == original
 
 
+def test_redact_json_string_without_secrets_keeps_original_text() -> None:
+    original = json.dumps('{"message": "Cluster not found"}')
+    assert redact_sensitive_data(original) == original
+
+
+def test_redact_json_string_wrapping_secret_object() -> None:
+    original = json.dumps('{"pull_secret":"super-secret","other":"data"}')
+    redacted = redact_sensitive_data(original)
+
+    assert "super-secret" not in redacted
+    assert json.loads(json.loads(redacted)) == {
+        "pull_secret": "*** REDACTED ***",
+        "other": "data",
+    }
+
+
 def test_redact_nested_json_string() -> None:
     inner = json.dumps({"ssh_public_key": "ssh-rsa SHOULD-NOT-LEAK"})
     body = json.dumps(

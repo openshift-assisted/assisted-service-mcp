@@ -5,18 +5,17 @@ directly and do not start the MCP server.
 """
 
 import json
-import logging
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
-from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import download_tools
 from tests.tool_test_helpers import (
     TEST_TOKEN,
     FakePresignedUrl,
+    capture_app_logs,
     invoke_with_client,
     test_token,
 )
@@ -58,12 +57,13 @@ async def test_cluster_iso_download_url_includes_expiration(
         [FakePresignedUrl(PRESIGNED_ISO_URL, expires_at)],
     )
 
-    with caplog.at_level(logging.INFO, logger=log.name):
+    with capture_app_logs(caplog):
         result, inventory_client = await _invoke(client)
 
     assert json.loads(result) == [
         {"url": PRESIGNED_ISO_URL, "expires_at": "2025-01-01T00:00:00Z"}
     ]
+    assert "download-log-capture-sentinel" in caplog.text
     assert PRESIGNED_ISO_URL not in caplog.text
     assert "X-Amz-Signature=abc123" not in caplog.text
     inventory_client.assert_called_once_with(TEST_TOKEN)

@@ -83,3 +83,41 @@ async def test_list_static_network_config_api_error_propagates() -> None:
 
     with pytest.raises(AssistedServiceAPIError, match="list failed"):
         await _invoke(client)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("encoded", [True, False])
+async def test_list_redacts_network_credentials_without_mutating_hosts(
+    encoded: bool,
+) -> None:
+    network = "interfaces: [{name: eth0, 802-1x: {private-key-password: SECRET}}]"
+    hosts = [{"network_yaml": network}, {"network_yaml": "interfaces: []"}]
+    client = _client(
+        [{"static_network_config": json.dumps(hosts) if encoded else hosts}]
+    )
+
+    result, _ = await _invoke(client)
+
+    assert "SECRET" not in result
+    assert json.loads(result) == [
+        {"network_yaml": network.replace("SECRET", "'*** REDACTED ***'")},
+        hosts[1],
+    ]
+    assert hosts[0]["network_yaml"] == network
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "config",
+    [
+        '[{"network_yaml":"password: SECRET"}',
+        '{"network_yaml":"password: SECRET"}',
+        [{"network_yaml": {"password": "SECRET"}}],
+        ["password: SECRET"],
+        [{"password": "SECRET"}],
+    ],
+)
+async def test_list_withholds_invalid_network_config(config: object) -> None:
+    result, _ = await _invoke(_client([{"static_network_config": config}]))
+    assert result.startswith("ERROR:")
+    assert "SECRET" not in result

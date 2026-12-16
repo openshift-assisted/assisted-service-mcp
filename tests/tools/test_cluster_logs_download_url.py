@@ -5,15 +5,18 @@ directly and do not start the MCP server.
 """
 
 import json
-import logging
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from assisted_service_mcp.src.logger import log
 from assisted_service_mcp.src.service_client.exceptions import AssistedServiceAPIError
 from assisted_service_mcp.src.tools import download_tools
-from tests.tool_test_helpers import TEST_TOKEN, invoke_with_client, test_token
+from tests.tool_test_helpers import (
+    TEST_TOKEN,
+    capture_app_logs,
+    invoke_with_client,
+    test_token,
+)
 
 DOWNLOAD_TOOLS_CLIENT = "assisted_service_mcp.src.tools.download_tools.InventoryClient"
 CLUSTER_ID = "cid"
@@ -43,10 +46,11 @@ async def test_cluster_logs_download_url_returns_url(
 ) -> None:
     client = _client(LOGS_URL)
 
-    with caplog.at_level(logging.INFO, logger=log.name):
+    with capture_app_logs(caplog):
         result, inventory_client = await _invoke(client)
 
     assert json.loads(result) == {"url": LOGS_URL}
+    assert "download-log-capture-sentinel" in caplog.text
     assert LOGS_URL not in caplog.text
     assert "X-Amz-Signature=logs123" not in caplog.text
     inventory_client.assert_called_once_with(TEST_TOKEN)
